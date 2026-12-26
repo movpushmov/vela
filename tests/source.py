@@ -63,6 +63,14 @@ def main():
 
     with tempfile.TemporaryDirectory() as temp:
         tmp = Path(temp).resolve()
+        probe = tmp / "binary"
+        encoded = str(source.BASE).encode().hex()
+        for pattern in (encoded, encoded.upper(), b"@module:".hex(),
+                        (b"/" + b"Users/" + b"fixture").hex()):
+            probe.write_bytes(b"symbol_" + pattern.encode() + b"\0")
+            reject(source.check_paths, probe)
+        probe.write_bytes(b"regular-symbol\0")
+        source.check_paths(probe)
         first, second = tmp / "one.zip", tmp / "two.zip"
         with contextlib.redirect_stdout(io.StringIO()):
             source.archive(first, sources)

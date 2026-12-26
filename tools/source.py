@@ -38,7 +38,7 @@ GROUPS = {
         TraceChecks.inc UpgradeChecks.inc WindowChecks.inc auto.c automatic.py companion.c companions.py
         device.c dialogs.c dialogs.py folders.c folders.py frames.c installer.c lab.py
         locales.py profiles.py releases.py results.py source.py texture_lab.m texture_profiles.py""".split(),
-    "tools": """architectures.py deps.py engines.sh fetch.sh icon.m lab.sh locales.py publish.py releases.py resources.py runtime.sh
+    "tools": """architectures.py deps.py engines.sh fetch.sh icon.m lab.sh link.py locales.py publish.py releases.py resources.py runtime.sh
         source.py test-folder.sh test-install.sh test-picker.sh test.sh texture-driver.sh texture-lab.sh""".split(),
     "native/texturelab": ["TextureLab.m","Cache.inc","Scaler.inc","Color.inc"],
     "assets": (*STATIC, "mtld3d-Texture.patch"),

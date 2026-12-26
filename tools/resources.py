@@ -78,9 +78,17 @@ def check_paths(path):
     for place in places:
         if len(place) <= 1:
             continue
-        for codec in ("utf-8", "utf-16le", "utf-16be"):
-            if place.rstrip("/").encode(codec) in raw:
-                raise SystemExit(f"Local build or home path in {path.name}")
+        stem = place.rstrip("/")
+        encoded = stem.encode().hex()
+        if (any(stem.encode(codec) in raw for codec in ("utf-8", "utf-16le", "utf-16be"))
+                or encoded.encode() in raw or encoded.upper().encode() in raw):
+            raise SystemExit(f"Local build or home path in {path.name}")
+    # Check the module-name prefix too, including archives from other builders.
+    # The variable-length export trie can split the encoded filename.
+    for marker in (b"@module:", b"/" + b"Users/", b"/" + b"home/"):
+        pattern = marker.hex()
+        if pattern.encode() in raw or pattern.upper().encode() in raw:
+            raise SystemExit(f"Encoded module or home path in {path.name}")
 
 
 def check_app(app):

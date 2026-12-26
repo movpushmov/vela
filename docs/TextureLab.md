@@ -30,7 +30,9 @@ account information, game resources or save data to the catalog.
 ### Build
 
 Use a working [native Vela build](../README.md#building), Teyra on PATH, a recent
-Xcode command-line toolchain, Git and rustup with stable Rust. The driver script
+Xcode command-line toolchain, Git and rustup with stable Rust. Set TEYRA to use a
+specific compiler executable. Like the release build, the Lab re-links the three
+fresh Teyra objects without exporting path-bearing internal symbol names. The driver script
 checks the exact upstream revision and license. It builds in a new directory
 from the pinned Git tree using the Cargo lockfile and offline mode.
 

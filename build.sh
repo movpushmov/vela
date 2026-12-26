@@ -5,8 +5,7 @@ export MACOSX_DEPLOYMENT_TARGET=27.0
 export PYTHONDONTWRITEBYTECODE=1
 mode="${1:-release}"
 case "$mode" in
-  release) compiler_mode=--prod ;;
-  dev) compiler_mode=--dev ;;
+  release|dev) ;;
   *) echo "Usage: ./build.sh [release|dev]" >&2; exit 2 ;;
 esac
 if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
@@ -61,11 +60,12 @@ xcrun clang -O2 -target arm64-apple-macosx27.0 -dynamiclib -fobjc-arc -fblocks \
     -framework Carbon -framework WebKit -framework ImageIO -F"$c/Frameworks" -framework Sparkle \
     -Wl,-rpath,@loader_path -install_name @rpath/VelaPlatform.dylib \
     native/Platform.m -o "$c/Frameworks/VelaPlatform.dylib"
-"$t" build src/main.te "$compiler_mode" --target arm64-apple-macosx27.0 -o "$stage/Vela"
-cp -X "$stage/Vela" "$bin"
 if [[ "$mode" == release ]]; then
-  xcrun strip -S -x "$bin"
+  python3 -B tools/link.py "$t" "$bin"
   python3 -B tools/resources.py --check "$app"
+else
+  "$t" build src/main.te --dev --target arm64-apple-macosx27.0 -o "$stage/Vela"
+  cp -X "$stage/Vela" "$bin"
 fi
 plutil -lint "$c/Info.plist"
 codesign --force --sign - --timestamp=none "$c/Frameworks/VelaPlatform.dylib"

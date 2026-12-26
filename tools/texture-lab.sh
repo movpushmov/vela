@@ -23,7 +23,7 @@ app="$stage/Vela Texture Lab.app"
 c="$app/Contents"
 r="$c/Resources"
 l="$r/TextureLayer"
-t="$(command -v teyra)"
+t="${TEYRA:-$(command -v teyra)}"
 "$t" check src/main.te
 mkdir -p "$r" "$c/MacOS" "$c/Frameworks" "$l/aarch64-unix" "$l/i386-windows" "$l/native"
 cp -cR "$base/Contents/Resources/wine" "$r/"
@@ -53,9 +53,7 @@ xcrun clang -O2 -target arm64-apple-macosx27.0 -dynamiclib -fobjc-arc -fblocks \
     -framework UniformTypeIdentifiers -framework Carbon -framework WebKit -framework ImageIO \
     -framework VideoToolbox -F"$c/Frameworks" -framework Sparkle -Wl,-rpath,@loader_path \
     -install_name @rpath/VelaPlatform.dylib native/Platform.m -o "$c/Frameworks/VelaPlatform.dylib"
-"$t" build src/main.te --prod --target arm64-apple-macosx27.0 -o "$stage/Vela"
-cp -X "$stage/Vela" "$c/MacOS/Vela"
-xcrun strip -S -x "$c/MacOS/Vela"
+python3 -B tools/link.py "$t" "$c/MacOS/Vela"
 python3 -B - "$c" <<'PY'
 from pathlib import Path
 import sys
@@ -72,16 +70,6 @@ codesign --verify --deep --strict "$r/wine/wine.app"
 "$c/MacOS/Vela" --self-test
 [[ ! -e "$destination" && ! -L "$destination" ]]
 mv "$app" "$destination"
-python3 -B - "$stage" <<'PY'
-from pathlib import Path
-import sys, shutil
-stage=Path(sys.argv[1])
-for name in ("Vela","VelaDigests.h"):
-    (stage / name).unlink(missing_ok=True)
-symbols=stage / "Vela.dSYM"
-if not symbols.is_symlink() and (symbols / ".teyra-debug-bundle").is_file():
-    shutil.rmtree(symbols)
-if not any(stage.iterdir()):
-    stage.rmdir()
-PY
+unlink "$stage/VelaDigests.h"
+rmdir "$stage"
 print "Ready: $destination"

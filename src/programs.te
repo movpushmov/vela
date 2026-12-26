@@ -1,0 +1,65 @@
+// One executable can be manual, part of the default launch or assigned to a
+// named launch. A named launch never inherits another launch's tools.
+import {Json,integer} from "std/json";
+import {clone} from "std/memory";
+import {trim,includes} from "std/text";
+import {tr,os,str,yes,num,put,set,enabled,file,words,token,digits,decode} from "./base";
+
+export fn modes(g:&Json):string[]{
+    let names:string[]=[];let list=g.items("companions");
+    for(let i=0;i<list.length;i+=1){
+        let label=str(list[i],"mode");let found=false;
+        if label=="" || !token(str(list[i],"id")){continue;}
+        for(let j=0;j<names.length;j+=1){if names[j]==label{found=true;break;}}
+        if !found{names.push(label);}
+    }
+    return names;
+}
+export fn configuredTool(item:&Json,data:&Json):Result<Json,string>{
+    let d=clone(item);
+    if data.has("when"){
+        let kind=str(data,"when");let label=trim(str(data,"mode"));
+        let arg=trim(str(data,"arguments"));let seconds=str(data,"delay");
+        if kind!="manual" && kind!="auto" && kind!="mode"{return Err(tr("tool.chooseMode"));}
+        if kind=="mode" && (label=="" || label.length>48 || includes(label,"\n") || includes(label,"\r")){
+            return Err(tr("tool.modeLength"));
+        }
+        let delay= -1;
+        if seconds=="0" || digits(seconds){match decode(seconds).asInt(){Ok(x)=>{delay=x;},Err(e)=>{}}}
+        if delay<0 || delay>120{return Err(tr("tool.delayRange"));}
+        set(d,"arguments",arg);set(d,"mode",kind=="mode"?label:"");
+        put(d,"delay",integer(delay));enabled(d,"auto",kind=="auto");
+    }
+    let args=str(d,"arguments");
+    if args.length>4096{return Err(tr("tool.tooLong"));}
+    const parts=words(args)?;
+    if parts.length>128{return Err(tr("tool.count"));}
+    return Ok(d);
+}
+export fn programPlan(item:&Json):Result<Json,string>{
+    let result=clone(item);let args:Json[]=[];
+    let parts=words(str(item,"arguments"))?;
+    for(let i=0;i<parts.length;i+=1){args.push(Json.String(parts[i]));}
+    let n=item.intOr("delay",2);
+    if !token(str(item,"id")) || n<0 || n>120 || parts.length>128 || str(item,"arguments").length>4096{
+        return Err(tr("tool.invalidArgs"));
+    }
+    put(result,"args",Json.Array(args));put(result,"delay",integer(n));
+    return Ok(result);
+}
+export fn automaticTools(g:&Json,exe:&string,mode:&string):Result<Json[],string>{
+    let items=g.items("companions");let list:Json[]=[];
+    for(let i=0;i<items.length;i+=1){
+        if str(items[i],"mode")!=mode || (mode=="" && !yes(items[i],"auto")){continue;}
+        if exe==""{return Err(tr("tool.main"));}
+        let plan=programPlan(items[i])?;
+        // An explicit request for a group must not silently become a plain launch.
+        if mode!=""{
+            let path=str(plan,"path");let stamp=os("companionStamp",path,exe);
+            if stamp=="" || stamp!=str(plan,"stamp"){return Err(tr("tool.readd")+file(path));}
+        }
+        list.push(plan);
+    }
+    if mode!="" && list.length==0{return Err(tr("tool.noMode"));}
+    return Ok(list);
+}

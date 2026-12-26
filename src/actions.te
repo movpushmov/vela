@@ -1,0 +1,268 @@
+import {Json,integer} from "std/json";
+import {clone} from "std/memory";
+import {startsWith,endsWith,includes,trim,split,toString} from "std/text";
+import {tr,os,encode,decode,entries,value,str,yes,num,val,el,field,put,set,enabled,esc,token,file,lower,exists} from "./base";
+import {root,metal,basic,command,available,metalRoute,prefixFor,steam,epic,appid,store,lobby,activePath,copyActive,cap} from "./launch";
+import {refreshBottles,refreshExternal,manualCards,enableAutomatic,activateGame,attachGame,sortGames,persist,all,byPath,bottle,environments,getGame,current,select,update,replaceGame,add,addBottle,notice,message,running,autoSync,setSync,setLive,forget,syncRequest,syncResult} from "./library";
+import {button,modal,input,toggle,shell,modePicker,settings,performance,appSettings} from "./views";
+import {submit,play,storePanel,installPanel,commandPanel,useCMD,clientAction,cancelInvite,invitation,joinLobby,waitInvite} from "./stores";
+import {artView,cancelArt,applyArt,search,picture,artResponse} from "./catalog";
+import {setupBrowsed,setupHub,setupRunning,installing,setupResults,beginSetup,setupChosen,choosingDefault,installerAction,finishSetup,setupPrepared,setupRescanned,chooseResult} from "./installer";
+import {overlayEvent,overlaySettings,overlaySave} from "./overlay";
+
+import {readToolSettings,beginCompanions,clearCompanions,saveCompanions,chooseCompanions,companionAction,refreshCompanions} from "./companions";
+import {rule,profileError} from "./compatibility";
+import {automatic,chooseAuto,gaming} from "./automatic";
+
+let incoming:Json[]=[];
+let fileIndex:int=0;
+let activeFile:string="";
+let sheet:bool=false;
+let setupSheet:bool=false;
+fn paint(){os("draw","main",shell());}
+fn show(html:&string){clearCompanions();setupSheet=false;sheet=true;os("draw","sheet",html);}
+fn preferences(g:&Json,page:&string){
+    show(settings(g,page));beginCompanions(g);
+}
+fn showSetup(html:&string){if html!=""{show(html);setupSheet=true;}}
+fn toast(t:&string){if t!=""{os("draw","toast",t);}}
+fn askExe(){
+    let assigned=os("default")=="1";
+    if assigned{show(modal(tr("associate.title"),tr("associate.current"),"",""));return;}
+    show(modal(tr("associate.question"),tr("associate.intro"),("<p>"+tr("associate.confirm")+"</p>"),button("claim",tr("associate.set"),"","primary")));
+}
+fn nextFile(){
+    if sheet{return;}
+    while fileIndex<incoming.length{
+        let p=value(incoming[fileIndex]);fileIndex+=1;
+        if p==""{continue;}
+        let known=byPath(p);let msi=endsWith(lower(p),".msi");
+        let meta=decode(os("inspect",p));
+        if !msi && !yes(meta,"valid"){notice(tr("exe.unreadable"));continue;}
+        activeFile=p;
+        if known.has("id"){
+            select(str(known,"id"));paint();
+            show(modal(str(known,"name"),activePath(known),("<p>"+tr("exe.runSaved")+"</p>"),button("asInstaller",tr("common.installer"))+button("runFile",tr("common.run"),"","primary")));
+        }else if msi || yes(meta,"installer"){
+            showSetup(beginSetup(p));
+        }else{
+            show(modal(file(p),p,("<p>"+tr("exe.warning")+"</p>"),button("asInstaller",tr("common.installer"))+button("addFile",tr("common.add"))+button("runFile",tr("common.run"),"","primary")));
+        }
+        return;
+    }
+    incoming=[];fileIndex=0;
+}
+fn close(){
+    clearCompanions();
+    os("draw","sheet","");sheet=false;setupSheet=false;cancelInvite();cancelArt();activeFile="";nextFile();
+}
+fn changed(){paint();close();}
+fn queue(paths:&Json){
+    let next=clone(incoming);let list=entries(paths);
+    for(let i=0;i<list.length;i+=1){next.push(clone(list[i]));}
+    incoming=next;nextFile();
+}
+fn parseInt(t:&string):int{match decode(t).asInt(){Ok(n)=>{return n;},Err(e)=>{return 0;}}}
+fn saveOptions(g:&Json,data:&Json,reset:bool):bool{
+    let d=clone(g);
+    if !reset && data.has("tools") && !readToolSettings(g,data){return false;}
+    if !reset && yes(data,"onlyCompanions"){
+        saveCompanions(d);
+        replaceGame(d);
+        if persist(){return true;}
+        replaceGame(g);return false;
+    }
+    if reset{
+        let wasMetal=metalRoute(g,bottle(str(g,"bottleID")));
+        set(d,"profile","Авто");enabled(d,"autoSetup",true);
+        set(d,"manualProfile","Вручную");
+        set(d,"renderer","По профилю");set(d,"engine","По профилю");
+        // A preferences reset must keep the same files and save location.
+        if metalRoute(d,bottle(str(g,"bottleID")))!=wasMetal{set(d,"engine",wasMetal?"Mach9 • Metal":"Wine Staging");}
+        set(d,"extras","");put(d,"height",integer(0));put(d,"cap",integer(0));put(d,"fpsLimit",integer(0));
+        enabled(d,"fullscreen",false);enabled(d,"measure",gaming(g));enabled(d,"nativePanels",true);enabled(d,"dxvkFenceFix",true);
+        enabled(d,"nativeHud",false);put(d,"cpuLimit",integer(-1));
+    }else{
+        if trim(str(data,"name"))==""{notice(tr("profile.missingName"));return false;}
+        if yes(data,"automatic"){
+            if !automatic(g){d=chooseAuto(g);}
+            set(d,"name",trim(str(data,"name")));
+            if data.has("sourceLabel"){set(d,"sourceLabel",str(data,"sourceLabel"));}
+            if data.has("measure"){enabled(d,"measure",yes(data,"measure"));}
+            if data.has("nativePanels"){enabled(d,"nativePanels",yes(data,"nativePanels"));}
+            saveCompanions(d);update(d);return true;
+        }
+        let fields=["name","renderer","engine","extras","bottleID","sourceLabel"];
+        for(let i=0;i<fields.length;i+=1){if data.has(fields[i]){set(d,fields[i],trim(str(data,fields[i])));}}
+        let switches=["fullscreen","measure","nativePanels","dxvkFenceFix","isolated"];
+        for(let j=0;j<switches.length;j+=1){if data.has(switches[j]){enabled(d,switches[j],yes(data,switches[j]));}}
+        if data.has("cpuLimit") && store(g)==""{
+            let label=str(data,"cpuLimit");let cores=label=="default"? -1:parseInt(label);
+            if label!="default" && (cores<0 || cores>32 || toString(cores)!=label){notice(tr("profile.invalidCPU"));return false;}
+            put(d,"cpuLimit",integer(cores));
+        }
+        let h=parseInt(str(data,"height"));let fps=parseInt(str(data,"fps"));
+        put(d,"height",integer(h));put(d,"cap",integer(fps));put(d,"fpsLimit",integer(fps));
+        let preset=str(data,"preset");
+        let quick=preset=="Больше FPS" || preset=="Качество" || preset=="2К · 144";
+        set(d,"profile",quick?preset:"Вручную");
+        enabled(d,"firstDisplay",false);enabled(d,"discoverClient",false);
+    }
+    if !reset{saveCompanions(d);}
+    update(d);return true;
+}
+fn chosen(e:&Json,g:&Json){
+    let paths=e.items("paths");if paths.length==0{return;}
+    let path=value(paths[0]);let mode=str(e,"v");
+    if mode=="companionPicker"{chooseCompanions(g,e);return;}
+    if mode=="artFile"{picture(path,decode("{}"));return;}
+    if mode=="addBottle"{addBottle(path);preferences(getGame(current()),"wine");syncRequest();return;}
+    if mode=="relocate" || mode=="installedExe"{
+        let info=decode(os("inspect",path));
+        if !yes(info,"valid"){notice(tr("exe.invalid"));return;}
+        if mode=="installedExe"{add(path,true);changed();return;}
+        let game=clone(g);
+        set(game,"path",path);put(game,"meta",info);enabled(game,"firstDisplay",false);enabled(game,"trackedEXE",true);
+        update(game);changed();return;
+    }
+    if mode=="installLive"{
+        if installing(){notice(os("copySetupFolder",path));}
+        return;
+    }
+    if mode=="installFolder"{showSetup(setupChosen(path,choosingDefault()));return;}
+    if mode=="installer"{activeFile=path;showSetup(beginSetup(path));return;}
+    for(let i=0;i<paths.length;i+=1){
+        let p=value(paths[i]);if yes(decode(os("inspect",p)),"installer"){queue(Json.Array([Json.String(p)]));}
+        else{add(p,false);}
+    }
+    os("draw","reset",shell());
+}
+fn ended(e:&Json){
+    let msg=str(e,"message");let kind=str(e,"type");
+    if kind=="game"{
+        let g=getGame(str(e,"v"));let stats=val(e,"data");
+        let configured=yes(e,"configuredDisplay") && activePath(g)==str(e,"exe");
+        let bind=yes(g,"discoverClient") && automatic(g) && str(e,"storeEngine")!="" && activePath(g)==str(e,"exe");
+        if g.has("id") && (stats.has("fps") || configured || bind){
+            if bind{set(g,"engine",str(e,"storeEngine"));enabled(g,"discoverClient",false);}
+            if stats.has("fps"){put(g,"lastRun",stats);}
+            if configured{enabled(g,"firstDisplay",false);}
+            replaceGame(g);persist();
+        }
+    }
+    if kind=="installer"{
+        finishSetup(e);syncRequest();
+        if !sheet || setupSheet{showSetup(setupResults());}
+        else{notice(tr("install.doneNotice"));}
+        return;
+    }
+    if msg!=""{notice(msg);return;}
+    if kind=="cmd"||kind=="store"{syncRequest();}
+}
+fn handle(e:&Json){
+    let k=str(e,"kind");let v=str(e,"v");let d=val(e,"data");
+    if startsWith(k,"hud")||k=="front"||k=="sample"||k=="stale"{overlayEvent(e);return;}
+    if k=="reloaded"{paint();close();return;}
+    if k=="activated"{if !sheet{refreshExternal();paint();}return;}
+    if k=="ready"{
+        if profileError(){notice(tr("profiles.invalid"));}
+        refreshExternal();paint();os("extra","timer");
+        if autoSync(){syncRequest();}
+        const argv=entries(decode(os("args")));
+        if argv.length>=3 && value(argv[1])=="--installer"{
+            let path=value(argv[2]);if startsWith(path,"/") && exists(path){
+                activeFile=path;showSetup(beginSetup(path));return;
+            }
+        }
+        if os("offer")=="1"{askExe();}
+        return;
+    }
+    if k=="tick"{if !sheet && refreshExternal(){paint();}if autoSync()&&!sheet{syncRequest();}return;}
+    if k=="notice"{notice(v);return;}
+    if k=="files"{queue(val(e,"paths"));return;}
+    if k=="close"{close();return;}
+    if k=="preferences"{if !sheet{show(appSettings());}return;}
+    if k=="backup"{let path=os("lastBackup");if path!=""{os("reveal",path);}return;}
+    if k=="applyLanguage"{
+        if os("setLanguage",str(d,"language"))=="1"{changed();}
+        else{notice(tr("app.failed"));}
+        return;
+    }
+    if k=="association"{askExe();return;}
+    if k=="claim"{close();os("associate");return;}
+    if k=="claimed"{paint();if os("default")=="1"{notice(tr("associate.success"));}else{notice(tr("associate.cancelled"));}return;}
+    if k=="scan" || k=="owned"{syncResult(val(e,"items"),k=="owned");paint();if k=="owned"{notice(tr("stores.synced"));}return;}
+    if k=="sessions"{setLive(clone(d));paint();refreshCompanions(getGame(current()));return;}
+    if k=="ended"{ended(e);paint();return;}
+    if k=="attached"{attachGame(v,num(e,"pid"));paint();refreshCompanions(getGame(current()));return;}
+    if k=="sortGames"{sortGames(v);return;}
+    if k=="select"{select(v);paint();return;}
+    if k=="find"{os("draw","focus");return;}
+    if k=="sync"{os("scan",encode(Json.Array(environments())),"force");notice(tr("stores.refreshing"));return;}
+    if k=="syncToggle"{setSync(!autoSync());show(storePanel());return;}
+    if k=="installer"{showSetup(setupHub());return;}
+    if k=="asInstaller"{if activeFile!=""{showSetup(beginSetup(activeFile));}return;}
+    if k=="setupReady"{setupPrepared(v);if setupSheet && installing(){showSetup(setupRunning());}return;}
+    if k=="setupBrowsed"{setupBrowsed(v,str(e,"path"));if setupSheet && installing(){showSetup(setupRunning());}return;}
+    if k=="setupScanned"{if setupRescanned(e) && setupSheet{showSetup(setupResults());}return;}
+    if k=="setupAdd"{if chooseResult(v){changed();}return;}
+    if startsWith(k,"setup"){showSetup(installerAction(k,v,d));return;}
+    if k=="choose"||k=="relocate"||k=="installedExe"||k=="addBottle"{os("pick",k);return;}
+    if k=="data"{os("reveal",root());return;}
+    if k=="prefix"{os("reveal",str(bottle(v),"path"));return;}
+    if k=="settings" || k=="companions"{preferences(getGame(current()),k=="companions"?"companions":"launch");return;}
+    if k=="autoAll"{
+        show(modal(tr("profile.allQuestion"),tr("profile.manualCount")+toString(manualCards())+".",("<p>"+tr("profile.allBody")+"</p>"),button("applyAuto",tr("profile.allAction"),"","primary")));return;
+    }
+    if k=="applyAuto"{if enableAutomatic(){changed();notice(tr("profile.allDone"));}return;}
+    if k=="stores"{show(storePanel());return;}
+    if k=="lobby"{show(invitation(v));return;}
+    if k=="join"{if joinLobby(str(d,"link")){close();}return;}
+    if k=="waitInvite"{waitInvite();return;}
+    if k=="closeInvite"{close();return;}
+    if k=="login"{os("extra","login",encode(Json.Array(environments())));return;}
+    if k=="cmd"{show(commandPanel(v));return;}
+    if k=="runFile"||k=="addFile"{
+        if activeFile==""{return;}
+        let item=add(activeFile,false);if k=="runFile"&&item.has("id"){play(item);}changed();return;
+    }
+    let g=getGame(current());let b=bottle(str(g,"bottleID"));let id=str(g,"id");
+    if k=="chosen"{chosen(e,g);return;}
+    if k=="client"{clientAction(v,g,"library","");return;}
+    if k=="startCMD"{if useCMD(str(d,"user"),v,b){close();notice(tr("stores.cmdLaunched"));}return;}
+    if id==""{return;}
+    if startsWith(k,"companion"){companionAction(g,k,v,d);return;}
+    if k=="art"{show(artView());return;}
+    if k=="catalog"{artResponse(e);return;}
+    if k=="search"{search(d);return;}
+    if k=="shots"{let data=clone(d);set(data,"keyword",v);search(data);return;}
+    if k=="picture"||k=="artFile"{picture(v,d);return;}
+    if k=="artReady"{if applyArt(v,str(e,"context"),""){changed();}return;}
+    if k=="restoreArt"{if applyArt("","",str(d,"slot")){changed();}return;}
+    if k=="install"{show(installPanel(g));return;}
+    if k=="installNow"{if clientAction(store(g),g,"install",""){close();}return;}
+    if k=="folder"{os("reveal",activePath(g));return;}
+    if k=="saves"{let rel=str(rule(g),"saves");if rel!=""{os("reveal",prefixFor(g,b)+"/drive_c/users/"+os("username")+"/"+rel);}return;}
+    if k=="modes" && v==id{show(modePicker(g));return;}
+    if k=="playMode" && v!="" && str(d,"modeOwner")==id{if play(g,v){close();}return;}
+    if k=="play" {if !available(g)&&store(g)!=""{show(installPanel(g));}else{play(g);}return;}
+    if k=="focus"{if !activateGame(g){refreshExternal();paint();}return;}
+    if k=="log"{os("extra","log",id);return;}
+    if k=="performance"{show(performance(g));return;}
+    if k=="save"||k=="reset"{
+        if saveOptions(g,d,k=="reset"){
+            if running(id) && !g.boolOr("measure",gaming(g)) && yes(getGame(id),"measure"){os("runtime","measure",id);}
+            changed();
+        }
+        return;
+    }
+    if k=="overlay"{show(overlaySettings(g));return;}
+    if k=="overlaySave"{overlaySave(id,d);let draft=clone(g);enabled(draft,"nativeHud",yes(d,"nativeHud"));update(draft);changed();return;}
+    if k=="reports"{os("runtime","folder",id);return;}
+    if k=="latest"{os("runtime","latest",id);return;}
+    if k=="favourite"{let copy=clone(g);enabled(copy,"favorite",!yes(g,"favorite"));update(copy);paint();return;}
+    if k=="more"{show(modal(str(g,"name"),activePath(g),button("settings",tr("settings.advanced"))+button("relocate",tr("game.chooseExe"))+button("overlay",tr("game.overlayReports"))+button("log",tr("game.log")),button("forget",tr("game.forget"))));return;}
+    if k=="forget"{show(modal(tr("game.forgetQuestion"),str(g,"name")+tr("game.keepFiles"),"",button("remove",tr("common.remove"),"","primary")));return;}
+    if k=="remove"{forget(id);changed();return;}
+}
+export fn dispatch(e:&Json){handle(e);let t=message();if t!=""{toast(t);notice("");}}

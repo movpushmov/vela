@@ -1,0 +1,136 @@
+import {Json,integer} from "std/json";
+import {clone} from "std/memory";
+import {configuredTool,modes} from "./programs";
+import {newCompanion} from "./companions";
+import {includes} from "std/text";
+import {value,os,decode,str,val,yes,put,set,enabled,encode,words} from "./base";
+import {setupPlan,windowsPath} from "./installer";
+import {cap,resolution,backend,lobby,command,launchPlan,prefixFor} from "./launch";
+import {automatic,chooseAuto,manualDraft,owningBottle,matchDisplay,gaming} from "./automatic";
+fn verifyAuto():string{
+    let screen=decode("{\"width\":3440,\"height\":1440}");
+    let g=decode("{\"name\":\"Demo\",\"id\":\"Auto1\",\"profile\":\"Вручную\",\"cap\":90,\"height\":900,\"isolated\":true,\"firstDisplay\":true,\"engine\":\"Mach9 • Metal\",\"meta\":{\"api\":11,\"bits\":64,\"unity\":true}}");
+    let b=decode("{\"id\":\"A\",\"path\":\"/example\"}");
+    set(g,"path",os("resources")+"/steamcmd.exe");
+    let before=prefixFor(g,b);let active=chooseAuto(g);let previous=manualDraft(active);
+    if !automatic(active) || cap(active)!=0 || prefixFor(active,b)!=before || cap(previous)!=90 || resolution(previous)!=900{return "Automatic profile round trip";}
+    if !matchDisplay(active,screen) || matchDisplay(active,decode("{\"width\":0,\"height\":1440}")){return "Desktop validation";}
+    match launchPlan(active,b,screen){
+        Ok(plan)=>{
+            let argv=plan.items("args");let env=val(plan,"env");
+            if argv.length!=6 || value(argv[2])!="3440" || value(argv[4])!="1440" || !yes(plan,"configuredDisplay"){return "Ultrawide";}
+            if env.has("DXMT_CONFIG") || env.has("DXVK_FRAME_RATE") || env.has("MTLD3D_CONFIG"){return "Auto cap";}
+        },
+        Err(e)=>{return e;}
+    }
+    set(active,"extras","-screen-width 1280 -force-vulkan");
+    match launchPlan(active,b,screen){
+        Ok(plan)=>{if plan.items("args").length!=4 || yes(plan,"configuredDisplay"){return "Respect arguments";}},Err(e)=>{return e;}
+    }
+    set(active,"extras","");enabled(active,"firstDisplay",false);
+    if matchDisplay(active,screen){return "Preserve subsequent screen settings";}
+    put(active,"meta",decode("{\"bits\":32,\"api\":0}"));enabled(active,"measure",false);
+    if gaming(active){return "Utility classification";}
+    match launchPlan(active,b,screen){
+        Ok(plan)=>{if plan.items("args").length!=1 || yes(plan,"measure") || val(plan,"env").has("MTL_HUD_LOG_ENABLED"){return "Utility launch";}},Err(e)=>{return e;}
+    }
+    let list=[b,decode("{\"id\":\"B\",\"path\":\"/example/drive_c/nested\"}")];
+    if owningBottle("/example/drive_c/nested/drive_c/game.exe",list)!="B" || owningBottle("/examples/drive_c/Game.exe",list)!="" || owningBottle("/other/Tool.exe",list)!=""{return "Bottle detection";}
+    return "ok";
+}
+fn verifyCompanions():string{
+    let g=decode("{\"id\":\"test\",\"name\":\"Demo\",\"engine\":\"Mach9 • Metal\",\"meta\":{\"api\":9,\"bits\":32}}");
+    set(g,"path",os("resources")+"/steamcmd.exe");
+    let card=decode("{\"path\":\"/example\"}");
+    let items:Json[]=[];
+    match newCompanion(g,items,str(g,"path")){Ok(x)=>{return "Self attachment";},Err(e)=>{}}
+    match newCompanion(g,items,os("resources")+"/window.html"){Ok(x)=>{return "Non EXE";},Err(e)=>{}}
+    let p=os("resources")+"/VelaRun.exe";
+    match newCompanion(g,items,p){
+        Ok(t)=>{if yes(t,"auto") || str(t,"stamp")==""{return "Unsafe defaults";}items.push(t);},
+        Err(e)=>{return e;}
+    }
+    match newCompanion(g,items,p){Ok(x)=>{return "Duplicate EXE";},Err(e)=>{}}
+    put(g,"companions",Json.Array(clone(items)));
+    match command(g,card){
+        Ok(plan)=>{if plan.has("companions") || val(plan,"env").has("FEX_STRICTINPROCESSSPLITLOCKS"){return "Companion opt-in";}},
+        Err(e)=>{return e;}
+    }
+    let input=decode("{\"when\":\"mode\",\"mode\":\"Practice\",\"delay\":\"7\",\"arguments\":\"--name \\\"two words\\\"\"}");
+    match configuredTool(items[0],input){
+        Ok(tool)=>{
+            let next=clone(tool);set(next,"mode","Other");set(next,"id","tool2");
+            put(g,"companions",Json.Array([tool,next]));
+            if modes(g).length!=2{return "Named launches";}
+            match command(g,card){
+                Ok(plan)=>{if plan.has("companions"){return "Default mode must be separate";}},
+                Err(reason)=>{return reason;}
+            }
+            match command(g,card,"Practice"){
+                Ok(plan)=>{
+                    let tools=plan.items("companions");
+                    if tools.length!=1 || tools[0].intOr("delay",0)!=7 || tools[0].items("args").length!=2{return "Launch group";}
+                },
+                Err(reason)=>{return reason;}
+            }
+            match command(g,card,"Missing"){Ok(plan)=>{return "Unknown launch";},Err(reason)=>{}}
+        },
+        Err(reason)=>{return reason;}
+    }
+    set(input,"delay","999");
+    match configuredTool(items[0],input){Ok(any)=>{return "Delay limit";},Err(e)=>{}}
+    let t=clone(items[0]);enabled(t,"auto",true);
+    put(g,"companions",Json.Array([t]));
+    match command(g,card){
+        Ok(plan)=>{
+            let args=plan.items("args");let extra=plan.items("companions");
+            if args.length!=1 || value(args[0])!=str(g,"path") || extra.length!=1 || str(extra[0],"path")!=p{return "Separate launches";}
+        },Err(e)=>{return e;}
+    }
+    return "ok";
+}
+export fn verify():string {
+    let tools=verifyCompanions();if tools!="ok"{return tools;}
+    let check=verifyAuto();if check!="ok"{return check;}
+    let g=decode("{\"id\":\"test\",\"name\":\"Vela\",\"profile\":\"Авто\",\"engine\":\"Wine Staging\",\"cap\":60,\"height\":900,\"meta\":{\"api\":11,\"bits\":64,\"unity\":true}}");
+    let b=decode("{\"path\":\"/nonexistent\"}");
+    if cap(g)!=0 || resolution(g)!=0 || backend(g,b)!="DXVK" {return "auto defaults";}
+    set(g,"path",os("resources")+"/steamcmd.exe");
+    set(g,"profile","Вручную");
+    if cap(g)!=60 || resolution(g)!=900{return "legacy manual";}
+    put(g,"fpsLimit",integer(0));
+    if cap(g)!=0{return "uncapped override";}
+    let meta=val(g,"meta");put(meta,"bits",integer(32));put(g,"meta",meta);
+    if backend(g,b)=="DXVK"{return "32-bit DXVK";}
+    set(g,"engine","Mach9 • Metal");
+    if backend(g,b)!="DXMT"{return "DXMT";}
+    put(g,"fpsLimit",integer(144));enabled(g,"measure",false);
+    match command(g,b){
+        Ok(p)=>{if !includes(str(val(p,"env"),"DXMT_CONFIG"),"144") || yes(p,"measure") || !yes(p,"nativePanels"){return "DXMT options";}},
+        Err(e)=>{return e;}
+    }
+    enabled(g,"nativePanels",false);
+    match command(g,b){
+        Ok(p)=>{if yes(p,"nativePanels"){return "panel opt-out";}},
+        Err(e)=>{return e;}
+    }
+    put(g,"store",decode("{\"source\":\"Steam\",\"appID\":\"4\",\"available\":true}"));
+    enabled(g,"nativePanels",true);
+    match command(g,b){
+        Ok(p)=>{if !yes(p,"nativePanels") || str(p,"client")!="Steam"{return "Steam panel option";}},
+        Err(e)=>{return e;}
+    }
+    const good="steam://joinlobby/123/345/678";
+    if lobby(good)!=good || lobby(good+" --help")!="" || lobby("steam://joinlobby/1/2/18446744073709551616")!=""{return "invitation";}
+    match words("-arg \"folder name\""){
+        Ok(a)=>{if a.length!=2 || a[1]!="folder name"{return "argv";}},Err(e)=>{return e;}
+    }
+    let dir="/fixture/Games/Игра 123";
+    let msi=setupPlan("/fixture/Input/setup file.msi","msi",dir,false).items("args");
+    if msi.length!=4 || value(msi[0])!="msiexec" || value(msi[1])!="/i" || value(msi[2])!="Z:\\fixture\\Input\\setup file.msi" || value(msi[3])!="INSTALLDIR=Z:\\fixture\\Games\\Игра 123"{return "msi destination";}
+    let master=setupPlan("/fixture/setup.exe","inno","",false).items("args");
+    if master.length!=1 || value(master[0])!="/fixture/setup.exe"{return "installer defaults";}
+    if windowsPath(os("root")+"/Bottles/Metal/drive_c/Games/Example")!="C:\\Games\\Example"{return "C mapping";}
+    if os("installIO","name","..")!="" || os("installIO","name","CON")!="" || os("installIO","name","a/b")=="a/b"{return "installer name";}
+    return os("verify");
+}

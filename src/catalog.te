@@ -1,0 +1,115 @@
+import {Json} from "std/json";
+import {clone} from "std/memory";
+import {toString,startsWith,replaceAll,trim} from "std/text";
+import {tr,os,encode,decode,entries,value,str,yes,val,field,put,esc,token,digits} from "./base";
+import {current,getGame,update,notice} from "./library";
+import {input,pick,button,modal} from "./views";
+
+let request:string="";
+let keyword:string="";
+let provider:string="Steam";
+let slot:string="Обложка";
+let subject:string="";
+let choices:string="";
+fn req(url:&string,key:&string):string=>encode(Json.Object([field("url",url),field("key",key)]));
+fn address(t:&string):string=>os("urlencode",t);
+fn image(raw:&string,label:&string):string{
+    let url=replaceAll(raw,"_{formatter}","");
+    if startsWith(url,"//"){url="https:"+url;}
+    if !startsWith(url,"https://"){return "";}
+    return "<button data-act='picture' data-v='"+esc(url)+"'><img src='"+esc(url)+"' loading='lazy'><span>"+esc(label)+"</span></button>";
+}
+fn panel():string{
+    let body="<div class='grid'>"+pick(tr("art.store"),"provider",provider,["Steam","Epic Games","GOG","App Store"])+pick(tr("art.image"),"slot",slot,["Обложка","Иконка"])+"</div>"+input(tr("art.searchHint"),"keyword",keyword)+"<div class='flex'>"+button("search",tr("common.search"),"","primary")+button("artFile",tr("art.choose"))+button("restoreArt",tr("common.reset"))+"</div>"+choices;
+    return modal(tr("art.title"),str(getGame(subject),"name")+tr("art.selectHint"),body,"");
+}
+export fn artView():string{
+    subject=current();keyword=str(getGame(subject),"name");choices="";slot="Обложка";provider="Steam";request=os("uuid");
+    return panel();
+}
+export fn cancelArt(){request="";subject="";}
+export fn search(d:&Json){
+    keyword=trim(str(d,"keyword"));provider=str(d,"provider");slot=str(d,"slot");request=os("uuid");
+    if keyword==""||keyword.length>150{return;}
+    let term=address(keyword);
+    let query="https://steamcommunity.com/actions/SearchApps/"+term;
+    if provider=="Steam" && digits(keyword){
+        query="https://store.steampowered.com/api/appdetails?appids="+keyword+"&l=english&cc=US";
+    }
+    if provider=="Epic Games"{
+        let graph="query searchStoreQuery($keywords:String!){Catalog{searchStore(keywords:$keywords,category:\"games/edition/base\",start:0,count:12,country:\"US\",locale:\"en-US\"){elements{id title keyImages{type url}}}}}";
+        query="https://store.epicgames.com/graphql?operationName=searchStoreQuery&variables="+address(encode(Json.Object([field("keywords",keyword)])))+"&query="+address(graph);
+    }
+    if provider=="GOG"{query="https://catalog.gog.com/v1/catalog?query="+term+"&limit=12&locale=en-US&countryCode=US&currencyCode=USD";}
+    if provider=="App Store"{query="https://itunes.apple.com/search?country=US&entity=software&limit=12&term="+term;}
+    choices=("<p>"+tr("art.searching"))+esc(provider)+"…</p>";os("draw","sheet",panel());os("extra","json",req(query,request));
+}
+export fn artResponse(e:&Json){
+    if str(e,"v")!=request || subject=="" {return;}
+    let data=val(e,"data");let out="";let list=entries(data);let icon=slot=="Иконка";
+    if provider=="Steam" && digits(keyword){
+        let details=val(val(data,keyword),"data");let name=str(details,"name");
+        if name!=""{
+            if icon {
+                let q="{\"ids\":[{\"appid\":"+keyword+"}],\"context\":{\"language\":\"english\",\"country_code\":\"US\"},\"data_request\":{\"include_assets\":true}}";
+                os("extra","json",req("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json="+address(q),request));return;
+            }
+            out+=image("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/"+keyword+"/library_hero.jpg",name);
+            out+=image(str(details,"header_image"),name);
+            let shots=details.items("screenshots");
+            for(let i=0;i<shots.length && i<10;i+=1){out+=image(str(shots[i],"path_full"),tr("art.screenshot")+toString(i+1));}
+        }else{
+            let products=val(data,"response").items("store_items");
+            if products.length>0{
+                let hash=str(val(products[0],"assets"),"community_icon");
+                if token(hash){out+=image("https://shared.fastly.steamstatic.com/community_assets/images/apps/"+keyword+"/"+hash+".jpg",str(products[0],"name"));}
+            }
+        }
+    }
+    if provider=="GOG"{list=data.items("products");}
+    if provider=="App Store"{list=data.items("results");}
+    if provider=="Epic Games"{list=val(val(val(data,"data"),"Catalog"),"searchStore").items("elements");}
+    for(let i=0;i<list.length && i<15;i+=1){
+        let item=clone(list[i]);let title=str(item,"name");
+        if provider=="Steam"{
+            let code=str(item,"appid");if code==""{code=encode(val(item,"appid"));}
+            if digits(code){
+                if icon{out+=image(str(item,"icon"),title);}
+                else{
+                    let base="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/"+code+"/";
+                    out+=image(base+"library_hero.jpg",title)+image(base+"header.jpg",title);
+                    out+=button("shots",tr("art.more")+title,code);
+                }
+            }
+        }
+        if provider=="GOG"{
+            title=str(item,"title");out+=image(str(item,"coverHorizontal"),title);
+            if !icon{out+=image(str(item,"galaxyBackgroundImage"),title);}
+        }
+        if provider=="App Store"{
+            title=str(item,"trackName");if icon{out+=image(item.textOr("artworkUrl512",str(item,"artworkUrl100")),title);}
+            else{let shots=item.items("screenshotUrls");for(let j=0;j<shots.length&&j<3;j+=1){out+=image(value(shots[j]),title);}}
+        }
+        if provider=="Epic Games"{
+            let pics=item.items("keyImages");
+            for(let j=0;j<pics.length;j+=1){
+                let t=str(pics[j],"type");
+                if (icon && (t=="Icon"||t=="Thumbnail"||t=="OfferImageTall"))||(!icon&&(t=="OfferImageWide"||t=="DieselStoreFrontWide"||t=="featuredMedia"||t=="GalleryImage")){out+=image(str(pics[j],"url"),str(item,"title"));}
+            }
+        }
+    }
+    choices=out==""?("<p>"+tr("art.missing")+"</p>"):"<div class='results "+(icon?"icon":"")+"'>"+out+"</div>";
+    os("draw","sheet",panel());
+}
+export fn picture(s:&string,d:&Json){
+    slot=d.textOr("slot",slot);
+    if s==""{os("pick","artFile");return;}
+    if request!=""{os("extra","picture",req(s,request));}
+}
+export fn applyArt(key:&string,ctx:&string,which:&string):bool{
+    if subject==""|| (key!="" && ctx!=request){return false;}
+    let g=getGame(subject);if !g.has("id"){return false;}
+    let slotKey=(which==""?slot:which)=="Иконка"?"customIcon":"customCover";
+    if key==""{put(g,slotKey,Json.Null);}else{put(g,slotKey,Json.Object([field("key",key),field("origin",provider+" · "+keyword)]));}
+    update(g);cancelArt();return true;
+}

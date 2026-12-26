@@ -1,0 +1,79 @@
+import {Pointer, utf8, readUtf8, free} from "std/ffi";
+import {Json, JsonEntry, parse, stringify, integer} from "std/json";
+import {clone} from "std/memory";
+import {replaceAll, lastIndexOf, slice, toLowerCase, endsWith, charAt, indexOf, trim, startsWith, includes} from "std/text";
+
+import native fn invoke(op:Pointer, a:Pointer, b:Pointer):Pointer from "@executable_path/../Frameworks/VelaPlatform.dylib" as "VelaInvoke";
+
+fn cstr(value:&string):Pointer {
+    match utf8(value) { Ok(p)=>{return p;}, Err(e)=>{panic(e);} }
+}
+export fn textAt(p:&Pointer):string {
+    match unsafe readUtf8(p, 16777216) {Ok(s)=>{return s;},Err(e)=>{return "";}}
+}
+export fn os(op:&string, a:string="", b:string=""):string {
+    let cmd=cstr(op); let x=cstr(a); let y=cstr(b);
+    let reply=unsafe invoke(clone(cmd),clone(x),clone(y));
+    let value=textAt(reply);
+    unsafe free(cmd); unsafe free(x); unsafe free(y);
+    return value;
+}
+// Only translate explicit interface keys. Titles, user input and model values are opaque.
+export fn tr(key:&string):string=>os("text",key);
+export fn decode(raw:&string):Json {
+    match parse(raw) {Ok(v)=>{return v;},Err(e)=>{return Json.Null;}}
+}
+export fn encode(item:&Json):string {
+    match stringify(item) {Ok(v)=>{return v;},Err(e)=>{return "null";}}
+}
+export fn str(v:&Json,k:&string):string=>v.textOr(k,"");
+export fn val(v:&Json,k:&string):Json=>v.fieldOrNull(k);
+export fn num(v:&Json,k:&string):int=>v.intOr(k,0);
+export fn yes(v:&Json,k:&string):bool=>v.boolOr(k,false);
+export fn obj():Json=>Json.Object([]);
+export fn el(k:&string,v:Json):JsonEntry=>new JsonEntry{key:k,value:v};
+export fn field(k:&string,v:&string):JsonEntry=>el(k,Json.String(v));
+export fn flag(k:&string,v:bool):JsonEntry=>el(k,Json.Boolean(v));
+export fn count(k:&string,n:int):JsonEntry=>el(k,integer(n));
+export fn put(v:&mut Json,k:&string,item:Json) {
+    let fields:JsonEntry[]=[];
+    match v.asObject() {Ok(list)=>{for(let i=0;i<list.length;i+=1){if list[i].key!=k {fields.push(clone(list[i]));}}},Err(e)=>{}}
+    fields.push(el(k,item));v=Json.Object(fields);
+}
+export fn set(v:&mut Json,k:&string,t:&string) {put(v,k,Json.String(t));}
+export fn enabled(v:&mut Json,k:&string,y:bool) {put(v,k,Json.Boolean(y));}
+export fn entries(v:&Json):Json[] {match v.asArray(){Ok(list)=>{return list;}, Err(e)=>{return [];}}}
+export fn value(v:&Json):string {match v.asString(){Ok(t)=>{return t;},Err(e)=>{return "";}}}
+export fn q(t:&string):string=>encode(Json.String(t));
+export fn esc(t:&string):string {
+    return replaceAll(replaceAll(replaceAll(replaceAll(replaceAll(t,"&","&amp;"),"<","&lt;"),">","&gt;"),"\"","&quot;"),"'","&#39;");
+}
+export fn parent(path:&string):string {
+    let p=lastIndexOf(path,"/");
+    return p<=0 ? "/" : slice(path,0,p);
+}
+export fn file(path:&string):string=>slice(path,lastIndexOf(path,"/")+1,path.length);
+export fn lower(t:&string):string=>toLowerCase(t);
+export fn exists(path:&string):bool=>path!="" && os("exists",path)=="1";
+export fn digits(s:&string):bool {
+    if s.length<1 || s.length>20 || charAt(s,0)=="0"{return false;}
+    for(let i=0;i<s.length;i+=1){if indexOf("0123456789",charAt(s,i),0)<0{return false;}}
+    return true;
+}
+export fn token(s:&string):bool {
+    if s=="" || s.length>180{return false;}
+    for(let i=0;i<s.length;i+=1){if !includes("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.",charAt(s,i)){return false;}}
+    return s!="." && s!="..";
+}
+export fn words(line:&string):Result<string[],string> {
+    let out:string[]=[];let part="";let quoted=false;let active=false;
+    for(let i=0;i<line.length;i+=1){
+        const c=charAt(line,i);
+        if c=="\"" {quoted=!quoted;active=true;}
+        else if !quoted && trim(c)=="" {if active {out.push(part);part="";active=false;}}
+        else {part+=c;active=true;}
+    }
+    if quoted {return Err(tr("args.unclosed"));}
+    if active {out.push(part);}
+    return Ok(out);
+}

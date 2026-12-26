@@ -1,0 +1,18 @@
+Vela 2.8.0 for macOS on Apple silicon
+Copyright (c) 2026 movpushmov
+
+LICENSE covers Vela. See THIRD_PARTY.md and licenses/ for component credits.
+tools/deps.py pins download URLs and SHA-256 digests in the source tree.
+
+Mach9 0.8.1, including Wine, FEX, DXMT, mtld3d, Mesa and vkd3d-proton
+https://github.com/athei/mach9/releases/tag/v0.8.1
+See wine/wine.app/Contents/SharedSupport/wine/share/licenses/SOURCES.md
+
+DXVK-macOS 1.10.3 by Gcenx, based on DXVK by Philip Rebohle and contributors
+DXVK-LICENSE.txt, DXVK-NOTICE.txt and DXVK-Fence.patch accompany the modified D3D11 build.
+
+SteamCMD for Windows by Valve Corporation, proprietary
+https://developer.valvesoftware.com/wiki/SteamCMD
+
+VelaRun.exe and VelaSetup.exe are built from native/run.c and native/setup.c.
+VelaPlatform.dylib is built from native/Platform.m and native/*.inc.

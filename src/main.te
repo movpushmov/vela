@@ -1,0 +1,43 @@
+import {dispatch} from "./actions";
+import {toString} from "std/text";
+import {verify} from "./verification";
+import {Pointer} from "std/ffi";
+import {print} from "std/io";
+import {Json} from "std/json";
+import {tr,os,decode,encode,str,textAt,entries,value} from "./base";
+import {syncResult,initLibrary,current,getGame,bottle,all,environments} from "./library";
+import {command} from "./launch";
+import native fn host(callback:fn(Pointer):i32):i32 from "@executable_path/../Frameworks/VelaPlatform.dylib" as "VelaLoop";
+fn event(arg:Pointer):i32 {
+    let e=decode(textAt(arg));
+    dispatch(e);
+    return 0;
+}
+fn main():int{
+    let args=entries(decode(os("args")));
+    if args.length>1 && value(args[1])=="--self-test" {
+        let result=verify();print("Vela · "+result);if result!="ok"{return 2;}
+        return 0;
+    }
+    // Only the isolated integration host can print a launch plan.
+    if args.length>1 && value(args[1])=="--audit" && os("testHost")!="1" {
+        print(tr("app.cliAudit"));
+        return 2;
+    }
+    if !initLibrary(){print(tr("app.cliRead"));return 1;}
+    if args.length>1 && value(args[1])=="--verify-library" {
+        let data=decode(os("inventory",encode(Json.Array(environments()))));
+        let initial=all().length;
+        syncResult(data,false,true);let merged=all().length;
+        syncResult(data,false,true);let finalCount=all().length;
+        print(tr("app.cliOriginal")+toString(initial)+tr("app.cliScan")+toString(entries(data).length)+tr("app.cliMerged")+toString(merged)+tr("app.cliRepeated")+toString(finalCount));
+        if merged!=finalCount || merged<initial{return 3;}
+        return 0;
+    }
+    if args.length>1 && value(args[1])=="--audit" {
+        let g=getGame(current());let b=bottle(str(g,"bottleID"));
+        match command(g,b,""){Ok(plan)=>print(encode(plan)),Err(e)=>print(e)}
+        return 0;
+    }
+    return unsafe host(event);
+}

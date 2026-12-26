@@ -1,0 +1,131 @@
+import {Json,integer} from "std/json";
+import {clone} from "std/memory";
+import {trim,split,includes,endsWith,replaceAll,toString} from "std/text";
+import {tr,os,str,val,yes,num,field,el,flag,count,put,set,enabled,parent,lower,file,exists,encode,decode,value,digits,token,esc} from "./base";
+import {root,metal,basic,command,available,metalRoute,prefixFor,steam,epic,appid,store,lobby} from "./launch";
+import {all,bottle,environments,getGame,current,update,notice,running,activateGame,autoSync,syncRequest} from "./library";
+import {button,modal,input,toggle} from "./views";
+
+export fn submit(p:&Json):bool{
+    let error=os("launch",encode(p));
+    if error!=""{notice(error);return false;}
+    return true;
+}
+export fn play(g:&Json,mode:string=""):bool{
+    if activateGame(g){return true;}
+    match command(g,bottle(str(g,"bottleID")),mode){
+        Ok(plan)=>{return submit(plan);},Err(reason)=>{notice(reason);return false;}
+    }
+}
+// The selected game can live in a completely different environment from
+// either store. Look up each Windows client independently.
+fn storeBottle(game:&Json,client:&string):Json{
+    let first=bottle(str(game,"bottleID"));let prefix=str(first,"path");
+    if store(game)==client || (client=="Steam"?exists(steam(prefix)):epic(prefix)!=""){return first;}
+    let list=environments();
+    for(let i=0;i<list.length;i+=1){
+        let p=str(list[i],"path");
+        if client=="Steam"?exists(steam(p)):epic(p)!=""{return clone(list[i]);}
+    }
+    return first;
+}
+export fn storePanel():string {
+    let g=getGame(current());
+    let st=exists(steam(str(storeBottle(g,"Steam"),"path")));
+    let ep=epic(str(storeBottle(g,"Epic Games"),"path"))!="";
+    let client="<article><div class='row'><b>Windows Steam</b><span>"+(st?tr("store.connected"):tr("store.missing"))+"</span></div><div class='flex'>"+button("client",st?tr("store.steam"):tr("store.getSteam"),"Steam");
+    if st{client+=button("login",tr("store.sync"))+button("cmd",tr("store.login"));}
+    client+="</div></article><article><div class='row'><b>Epic Games Launcher</b><span>"+(ep?tr("store.connected"):tr("store.missing"))+"</span></div><div class='flex'>"+button("client",ep?tr("store.epic"):tr("store.getEpic"),"Epic Games")+button("installer",tr("store.installer"))+"</div></article>";
+    client+=button("syncToggle",autoSync()?tr("store.autoOn"):tr("store.enable"));
+    return modal(tr("store.title"),tr("store.intro"),client,button("sync",tr("common.refresh"),"","primary"));
+}
+export fn installPanel(g:&Json):string{
+    let buttons=button("installNow",tr("store.client"),"","primary");
+    if store(g)=="Steam"{buttons=button("cmd","SteamCMD",appid(g))+buttons;}
+    return modal(tr("store.install"),str(g,"name"),("<p>"+tr("store.clientName"))+esc(store(g))+(tr("store.mayPrompt")+"</p>"),buttons);
+}
+export fn commandPanel(code:&string):string {
+    return modal("Windows SteamCMD",tr("store.cmdIntro"),input(tr("store.username"),"user",""),button("startCMD",code==""?tr("store.console"):tr("common.install"),code,"primary"));
+}
+export fn useCMD(user:&string,code:&string,b:&Json):bool {
+    let u=trim(user);
+    if !token(u)||includes(u,"-")||includes(u,".")||u.length>64||lower(u)=="anonymous" {notice(tr("store.noPassword"));return false;}
+    let prefix=root()+"/Bottles/SteamCMD";let exe=prefix+"/drive_c/SteamCMD/steamcmd.exe";
+    let p=basic(true,prefix,"SteamCMD","cmd");enabled(p,"cmd",true);
+    if code==""{
+        put(p,"args",Json.Array([Json.String("wineconsole"),Json.String("C:\\SteamCMD\\steamcmd.exe"),Json.String("+login"),Json.String(u),Json.String("+quit")]));
+    }else{
+        if !digits(code)|| os("u32",code)!="1"{return false;}
+        set(p,"cmdID",code);set(p,"steamRoot",parent(steam(str(b,"path"))));
+        put(p,"args",Json.Array([Json.String(exe),Json.String("+@ShutdownOnFailedCommand"),Json.String("1"),Json.String("+@NoPromptForPassword"),Json.String("1"),Json.String("+@sSteamCmdForcePlatformType"),Json.String("windows"),Json.String("+login"),Json.String(u),Json.String("+app_update"),Json.String(code),Json.String("+quit")]));
+    }
+    set(p,"cwd",parent(exe));return submit(p);
+}
+export fn clientAction(which:&string,g:&Json,action:&string,link:&string):bool{
+    let b=storeBottle(g,which);let p=str(b,"path");let valve=which=="Steam";
+    let m=metalRoute(g,b);let path=prefixFor(g,b);
+    if action=="library" || action=="install"{
+        m=p==metal();path=p;
+        if valve && p==os("home")+"/.wine" && os("sameFile",steam(p),steam(metal()))=="1"{m=true;path=metal();}
+    }
+    let live=val(decode(os("runtime","processes")),valve?"steam.exe":"epicgameslauncher.exe");
+    if valve && lower(str(live,"path"))==lower(steam(metal())) && os("sameFile",steam(p),steam(metal()))=="1"{m=true;path=metal();}
+    if valve && lower(str(live,"path"))==lower(steam(p)){m=p==metal();path=p;}
+    let exe=valve?steam(path):epic(path);
+    if !exists(exe){
+        if action=="library"{os("extra","external",valve?"https://store.steampowered.com/about/":"https://store.epicgames.com/download");return true;}
+        notice(tr("store.needClient"));return false;
+    }
+    let args=[Json.String(exe)];
+    if action=="lobby"{
+        if lobby(link)==""{notice(tr("lobby.check"));return false;}
+        args.push(Json.String("--"));args.push(Json.String(lobby(link)));
+    }else if action=="install"{
+        let id=appid(g);
+        if (valve && (!digits(id)||os("u32",id)!="1")) || (!valve && !token(id)){notice(tr("store.invalidID"));return false;}
+        args.push(Json.String(valve?"steam://install/"+id:"com.epicgames.launcher://apps/"+id+"?action=install"));
+    }else{args.push(Json.String(valve?"steam://open/games":"com.epicgames.launcher://store/library"));}
+    let spec=basic(m,path,valve?"Steam":"Epic",action=="lobby"?"lobby":"store");
+    set(spec,"cwd",parent(exe));set(spec,"client",which);put(spec,"args",Json.Array(args));return submit(spec);
+}
+let waiting:string="";
+let inviteGame:string="";
+let attempts:int=0;
+let seen:int=0;
+export fn cancelInvite(){waiting="";inviteGame="";}
+export fn invitation(link:&string):string{
+    return modal(tr("lobby.title"),tr("lobby.intro"),input(tr("lobby.link"),"link",link),button("join",tr("lobby.join"),"","primary"));
+}
+export fn joinLobby(t:&string):bool {
+    let link=lobby(t);
+    if link==""{notice(tr("lobby.format"));return false;}
+    let fields=split(link,"/");let code=fields[3];let list=all();
+    for(let i=0;i<list.length;i+=1){
+        if store(list[i])=="Steam" && appid(list[i])==code && available(list[i]){
+            let id=str(list[i],"id");
+            if !running(id) {
+                if !play(list[i]){return false;}
+                waiting=link;inviteGame=id;attempts=0;seen=0;
+                os("extra","later","{\"kind\":\"waitInvite\"}");
+                os("draw","sheet",modal(tr("lobby.joining"),str(list[i],"name"),("<p>"+tr("lobby.wait")+"</p>"),""));
+                return false;
+            }
+            return clientAction("Steam",list[i],"lobby",link);
+        }
+    }
+    return clientAction("Steam",getGame(current()),"lobby",link);
+}
+export fn waitInvite(){
+    if waiting==""{return;}
+    attempts+=1;
+    let game=getGame(inviteGame);
+    let exe=lower(file(str(game,"path")));
+    if decode(os("runtime","processes")).has(exe){seen+=1;}else{seen=0;}
+    if seen>=20 {
+        clientAction("Steam",game,"lobby",waiting);cancelInvite();os("extra","later","{\"kind\":\"closeInvite\"}");return;
+    }
+    if attempts>150 || (!running(inviteGame)&&seen==0&&attempts>5){
+        cancelInvite();os("extra","later","{\"kind\":\"closeInvite\"}");notice(tr("lobby.missing"));return;
+    }
+    os("extra","later","{\"kind\":\"waitInvite\"}");
+}

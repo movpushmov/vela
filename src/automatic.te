@@ -1,0 +1,65 @@
+// The automatic profile overlays the existing choices. Returning to manual
+// mode must retain the previous limit, resolution and save location.
+import {Json,integer} from "std/json";
+import {clone} from "std/memory";
+import {includes,startsWith,endsWith} from "std/text";
+import {graphicsAPI,rule} from "./compatibility";
+import {str,val,yes,num,put,set,enabled,lower} from "./base";
+
+export fn automatic(g:&Json):bool{
+    if g.textOr("profile","Авто")!="Авто"{return false;}
+    // A limit explicitly saved in 2.2 was sometimes labelled "Авто".
+    return yes(g,"autoSetup") || num(g,"fpsLimit")<=0;
+}
+export fn gaming(g:&Json):bool{
+    let meta=val(g,"meta");
+    return str(val(g,"store"),"source")!="" || yes(meta,"unity") || graphicsAPI(g)>0;
+}
+export fn manualLimit(g:&Json):int{
+    let p=str(g,"profile");let n=g.intOr("fpsLimit",p=="Вручную"?num(g,"cap"):0);
+    return n>=1 && n<=500?n:0;
+}
+export fn chooseAuto(g:&Json):Json{
+    let d=clone(g);
+    if !automatic(g){
+        set(d,"manualProfile",str(g,"profile")=="Авто"?"Вручную":str(g,"profile"));
+        put(d,"fpsLimit",integer(manualLimit(g)));
+    }
+    // Engine, store, bottle, isolated saves and launch arguments stay bound.
+    // Do not silently give a game a fresh registry or a different save folder.
+    set(d,"profile","Авто");enabled(d,"autoSetup",true);
+    return d;
+}
+export fn manualDraft(g:&Json):Json{
+    let d=clone(g);
+    if automatic(g){
+        set(d,"profile",g.textOr("manualProfile","Вручную"));
+        if !g.has("manualProfile"){put(d,"height",integer(0));}
+        put(d,"fpsLimit",integer(manualLimit(g)));
+    }
+    return d;
+}
+export fn matchDisplay(g:&Json,screen:&Json):bool{
+    if !automatic(g) || !yes(g,"firstDisplay") || !yes(val(g,"meta"),"unity"){return false;}
+    if yes(val(g,"meta"),"installer") || str(val(g,"store"),"source")=="Epic Games"{return false;}
+    if !endsWith(lower(str(g,"path")),".exe") || rule(g).has("copy"){return false;}
+    let args=lower(str(g,"extras"));
+    if includes(args,"-screen-") || includes(args,"-window") || includes(args,"-popupwindow") || includes(args,"-monitor") || includes(args,"-batchmode") || includes(args,"-nographics") || includes(args,"-dedicated") || includes(args,"-headless"){return false;}
+    let w=num(screen,"width");let h=num(screen,"height");
+    return w>=800 && w<=8192 && h>=600 && h<=4320 && w>=h;
+}
+export fn unityD3D(g:&Json):bool{
+    if !yes(val(g,"meta"),"unity") || yes(val(g,"meta"),"installer"){return false;}
+    let args=lower(str(g,"extras"));
+    return !includes(args,"-force-") && !includes(args,"-nographics") && !includes(args,"-batchmode") && !includes(args,"-headless");
+}
+// A Windows program under a registered drive_c should inherit that drive.
+// Unrelated EXEs never inherit the first environment in the user's library.
+export fn owningBottle(p:&string,list:&Json[]):string{
+    let owner="";let length=0;
+    for(let i=0;i<list.length;i+=1){
+        let base=str(list[i],"path");
+        if base.length>length && startsWith(p,base+"/drive_c/"){owner=str(list[i],"id");length=base.length;}
+    }
+    return owner;
+}

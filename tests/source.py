@@ -1,0 +1,102 @@
+"""Offline checks for the public manifest, leak filters and deterministic archive."""
+import contextlib
+import io
+from pathlib import Path
+import re
+import sys
+import tempfile
+from unittest.mock import patch
+from zipfile import ZipFile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import source
+
+
+def reject(call, *args):
+    try:
+        call(*args)
+    except SystemExit:
+        return
+    raise AssertionError("Expected validation to fail")
+
+
+def check_readmes(sources):
+    """Keep the language switch, preview and local links usable in the ZIP."""
+    for language, name, other in (("en", "README.md", "README.ru.md"),
+                                  ("ru", "README.ru.md", "README.md")):
+        text = sources[name].decode()
+        for url in (other, "docs/icon.png", f"docs/library.{language}.png"):
+            assert f'"{url}"' in text, (name, url)
+        for url in re.findall(r'(?:href="|src="|\]\()([^")]+)', text):
+            if url.startswith("https://"):
+                continue
+            path, _, anchor = url.partition("#")
+            path = path or name
+            if not anchor and any(item.startswith(path + "/") for item in sources):
+                continue
+            assert path in sources, (name, url)
+            if anchor:
+                headers = re.findall(r"^#+ (.+)$", sources[path].decode(), re.MULTILINE)
+                assert anchor in {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-")
+                                  for h in headers}, (name, url)
+
+
+def main():
+    sources = source.read_sources()
+    check_readmes(sources)
+    for value in (
+        "/" + "Users" + "/example/Downloads",
+        "file:" + "%2F%2F%2F" + "Users" + "%2Fexample",
+        "C:" + "\\Users" + "\\example\\Documents",
+        "test" + "@example.invalid",
+        "https:" + "//user:example" + "@example.invalid",
+        "ghp_" + "X" * 36,
+        "password" + " = " + repr("example-only"),
+        "-----BEGIN " + "PRIVATE KEY-----",
+        "7656119" + "0" * 10,
+        "10977524" + "1" * 10,
+        "12345678" + "-abcd" * 3 + "-0123456789ab",
+    ):
+        reject(source.inspect_text, "fixture", value.encode())
+    reject(source.inspect_text, "fixture", b"\x00\x01")
+    reject(source.inspect_text, "fixture", b"\xff")
+
+    with tempfile.TemporaryDirectory() as temp:
+        tmp = Path(temp).resolve()
+        first, second = tmp / "one.zip", tmp / "two.zip"
+        with contextlib.redirect_stdout(io.StringIO()):
+            source.archive(first, sources)
+            source.archive(second, dict(reversed(list(sources.items()))))
+        assert first.read_bytes() == second.read_bytes()
+        with ZipFile(first) as archive:
+            for item in archive.infolist():
+                assert item.date_time == source.STAMP and not item.extra and not item.comment
+                assert item.external_attr >> 16 == (0o100755 if item.filename.endswith(".sh") else 0o100644)
+                assert not item.filename.endswith((".dll", ".exe", ".zip", ".log"))
+                if item.filename.endswith(".png"):
+                    assert item.filename.split("/", 1)[1] in source.PUBLIC_IMAGES
+            archive.extractall(tmp)
+        tree = tmp / "Vela"
+        with patch.object(source, "BASE", tree):
+            assert source.read_sources(True) == sources
+            image = tree / "docs/library.en.png"
+            original = image.read_bytes()
+            image.write_bytes(original + b"metadata")
+            reject(source.read_sources)
+            image.write_bytes(original)
+            extra = tree / "Library.json"
+            extra.write_text("{}")
+            reject(source.read_sources, True)
+            assert source.read_sources() == sources
+            readme = tree / "README.md"
+            readme.unlink()
+            readme.symlink_to(extra)
+            reject(source.read_sources)
+            readme.unlink()
+            readme.write_text("ghp_" + "A" * 36)
+            reject(source.read_sources)
+    print(f"Verified {len(sources)} sources, README links, ZIP reproducibility, permissions and privacy checks")
+
+
+if __name__ == "__main__":
+    main()

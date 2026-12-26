@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Vela</title><style>body{background:#12151c;color:#eef0f5;font:15px -apple-system,sans-serif;margin:5% auto;width:92%;max-width:1380px}small{color:#ffae74;letter-spacing:2px}p{color:#b4bacc}section{display:flex;gap:14px;flex-wrap:wrap}article,canvas,main{padding:20px;background:#1d222d;border-radius:16px;flex:1;margin:10px 0}article b{display:block;color:#a5e7d1;font-size:30px;margin-top:10px}canvas{width:100%;box-sizing:border-box}main{overflow:auto}table{border-collapse:collapse;width:100%;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:13px}td,th{border-bottom:1px solid #ffffff16;padding:11px}th{color:#a7afc1}tr:hover{background:#ffffff09}a{color:#ffbc93}</style>
+<small>VELA　 /　 <span id="heading"></span></small><h1></h1><p></p><section></section><canvas width="1800" height="345"></canvas>
+<div>🟢 FPS　 🟠 <span id="gpu"></span>　 🔵 <span id="interval"></span>　 <a href="Report.json"></a></div><main><table></table></main>
+<script type="application/json" id="payload">__VELA_REPORT__</script>
+<script>
+const locale=__VELA_LOCALE__,msg=key=>locale.strings[key]??key;
+document.documentElement.lang=locale.lang;
+document.title=msg('report.title');
+document.querySelector('#heading').textContent=msg('report.heading');
+document.querySelector('#gpu').textContent=msg('report.gpu');
+document.querySelector('#interval').textContent=msg('report.interval');
+document.querySelector('a').textContent=msg('report.data');
+const formatter=new Intl.NumberFormat(locale.lang,{minimumFractionDigits:1,maximumFractionDigits:1,useGrouping:false});
+const d=JSON.parse(document.querySelector('#payload').textContent),m=d.summary,pts=d.points,fmt=n=>Number.isFinite(n)?formatter.format(n):'—',date=t=>new Date(t*1000).toLocaleTimeString(locale.lang);
+document.querySelector('h1').textContent=d.game;document.querySelector('p').textContent=d.source+'　·　'+date(pts[0].time)+' – '+date(pts.at(-1).time)+'　·　'+fmt(m.seconds)+msg('unit.seconds')+'　·　'+m.count+msg('report.frames');
+const f=d.packets.flatMap(x=>x.frames).sort((x,y)=>x-y);let gaps=0;
+for(let i=1;i<pts.length;i++)if(pts[i].time-pts[i].duration-pts[i-1].time>0.3)gaps++;
+for(const [name,num] of [[msg('report.avg'),fmt(Number(m.fps))],[msg('report.gpu'),fmt(m.gpuMS)],[msg('report.peak'),fmt(m.peakMS)],[msg('report.p99'),fmt(f[Math.ceil(f.length*.99)-1])],[msg('report.gaps'),gaps]])document.querySelector('section').innerHTML+='<article>'+name+'<b>'+num+'</b></article>';
+const c=document.querySelector('canvas'),ctx=c.getContext('2d'),w=c.width,h=c.height;
+for(let n=1;n<6;n++){ctx.fillStyle='#ffffff14';ctx.fillRect(0,n*h/6,w,1)}
+for(const [key,color]of[['fps','#91e0c4'],['gpuMS','#ffab73'],['intervalMS','#7fa5ff']]){
+ let max=key=='fps'?Math.max(60,...pts.map(x=>x.fps)):Math.max(16.7,...pts.map(x=>x.intervalMS||0),...pts.map(x=>x.gpuMS||0));ctx.strokeStyle=color;ctx.lineWidth=4;ctx.beginPath();
+ for(let i=0;i<pts.length;i++){let p=pts[i];let x=(p.time-pts[0].time)/Math.max(.1,pts.at(-1).time-pts[0].time)*w;let y=h-12-(p[key]||0)/max*(h-30);if(!i||p.time-p.duration-pts[i-1].time>.3)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.stroke()}
+const headers=[msg('report.time'),'FPS',msg('report.col.frame'),msg('report.col.peak'),msg('report.col.gpu'),msg('report.col.cpu'),msg('report.col.drawable'),'CPU %',msg('report.col.core'),msg('report.col.ram'),msg('report.col.metal'),msg('report.col.shaders'),msg('report.col.skips'),msg('report.col.buffers')];
+document.querySelector('table').innerHTML='<tr><th>'+headers.join('</th><th>')+'</th></tr>'+pts.map(p=>'<tr><td>'+date(p.time)+'</td><td>'+['fps','intervalMS','peakMS','gpuMS','cpuWallMS','nextDrawableMS','cpuPercent','systemPercent','footprintMiB','metalMiB','shaders','skipped','commandBufferCount'].map(k=>fmt(p[k])).join('</td><td>')+'</td></tr>').join('');
+</script></html>

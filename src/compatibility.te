@@ -1,0 +1,41 @@
+// Data-only, optional overrides. Store rows use the store + product key,
+// local programs use the basename. A per-card override is scoped to both.
+import {Json} from "std/json";
+import {str,os,val,yes,num,file,lower,obj,decode,set,value} from "./base";
+import {toString} from "std/text";
+
+let profiles:Json=Json.Null;
+export fn initProfiles(){
+    profiles=decode(os("profiles"));
+}
+export fn profileError():bool=>yes(profiles,"invalid");
+export fn rule(g:&Json):Json {
+    let ref=val(g,"store");let client=str(ref,"source");
+    let name=lower(file(str(g,"path")));
+    let r=val(profiles,"card/"+str(g,"id"));
+    if !r.has("exe"){r=val(profiles,client==""?"exe/"+name:client+"/"+str(ref,"appID"));}
+    if name=="" || lower(str(r,"exe"))!=name || client!=str(r,"store") || str(ref,"appID")!=str(r,"appID"){return obj();}
+    return r;
+}
+export fn graphicsAPI(g:&Json):int=>rule(g).intOr("api",num(val(g,"meta"),"api"));
+export fn paired(g:&Json):bool=>str(rule(g),"copy")!="";
+export fn copyFolder(g:&Json):string=>os("root")+"/Trials/"+str(rule(g),"copy");
+export fn processorLimit(g:&Json):int{
+    let saved=g.intOr("cpuLimit",-1);
+    if str(g,"profile")!="Авто" && saved>=0 && saved<=32{return saved;}
+    return num(rule(g),"processors");
+}
+export fn configured(ruleData:&Json,env:&mut Json,n:int){
+    if n>0{set(env,"WINENCPU",toString(n));}
+    if ruleData.has("msync"){set(env,"WINEMSYNC",yes(ruleData,"msync")?"1":"0");}
+    if ruleData.has("fastX87"){set(env,"FEX_X87REDUCEDPRECISION",yes(ruleData,"fastX87")?"1":"0");}
+    if ruleData.has("strictLocks"){set(env,"FEX_STRICTINPROCESSSPLITLOCKS",yes(ruleData,"strictLocks")?"1":"0");}
+}
+
+export fn dllOverrides(data:&Json,key:&string,mode:&string):string{
+    let names=data.items(key);
+    if names.length==0{return "";}
+    let parts=value(names[0]);
+    for(let i=1;i<names.length;i+=1){parts+=","+value(names[i]);}
+    return ";"+parts+"="+mode;
+}

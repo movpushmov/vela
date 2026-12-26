@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.sh text eol=lf
+*.te text eol=lf
+*.strings text eol=lf
+*.png binary
+# Preserve third-party license text and patch context verbatim.
+licenses/* -text -whitespace
+assets/DXVK-*.txt -text -whitespace
+assets/DXVK-Fence.patch -text -whitespace

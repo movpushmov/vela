@@ -1,0 +1,270 @@
+import {Json} from "std/json";
+import {clone} from "std/memory";
+import {toString,trim,replaceAll,startsWith,endsWith,includes,slice} from "std/text";
+import {tr,os,encode,decode,str,val,entries,value,field,flag,el,put,set,yes,esc,lower,parent,file,exists} from "./base";
+import {basic,metal,activePath,store} from "./launch";
+import {notice,getGame,all,byPath,add,refreshBottles,select} from "./library";
+import {button,input,toggle,modal} from "./views";
+import {submit} from "./stores";
+
+// Only the completed job is kept across launches. A pending draft, a running
+// setup and the current library selection must not overwrite each other.
+let source:string="";
+let format:string="";
+let base:string="";
+let leaf:string="";
+let wizard:bool=false;
+let panels:bool=true;
+let active:Json=Json.Null;
+let result:Json=Json.Null;
+let prepared:bool=false;
+let approvedPath:string="";
+let chooseBase:bool=false;
+export fn installing():bool=>active.has("installID");
+fn drive():string=>metal()+"/drive_c";
+fn standard():string=>os("home")+"/Games/Vela";
+fn preferred():string{
+    let path=os("prefs","installer.root");
+    return startsWith(path,"/")?path:standard();
+}
+fn readLast():Json{
+    if !result.has("installID"){result=decode(os("prefs","installer.last"));}
+    return clone(result);
+}
+export fn windowsPath(mac:&string):string{
+    if mac==drive(){return "C:\\";}
+    if startsWith(mac,drive()+"/"){return "C:"+replaceAll(slice(mac,drive().length,mac.length),"/","\\");}
+    return "Z:"+replaceAll(mac,"/","\\");
+}
+fn appendPart(path:&string,part:&string):string=>path+(endsWith(path,"/")?"":"/")+part;
+fn suggested(p:&string):string{
+    let name=file(p);if name.length>4{name=slice(name,0,name.length-4);}
+    let l=lower(name);
+    if l=="setup" || l=="install" || l=="installer" || l=="setup64" || l=="setup32" || l=="setup_x64" || l=="setup_x86"{
+        name=file(parent(p));l=lower(name);
+        if l=="downloads" || l=="desktop" || l=="documents" || l=="загрузки" || l=="games" || l=="setup"{name=tr("install.defaultName");}
+    }else{
+        let tags=["setup_","setup-","setup ","install_","install-","installer_","installer-"];
+        for(let i=0;i<tags.length;i+=1){if startsWith(l,tags[i]){name=slice(name,tags[i].length,name.length);break;}}
+        let tails=["-setup","_setup"," setup","setup","-installer"," installer","_installer"];
+        for(let i=0;i<tails.length;i+=1){
+            if endsWith(lower(name),tails[i]) && name.length>tails[i].length{name=slice(name,0,name.length-tails[i].length);break;}
+        }
+    }
+    let t=os("installIO","name",name);
+    return t==""?tr("install.defaultName"):t;
+}
+fn formatName():string{
+    if format=="inno"{return "Inno Setup";}
+    if format=="nsis"{return "NSIS";}
+    if format=="msi"{return "Windows Installer · MSI";}
+    if format=="shield"{return "InstallShield";}
+    return tr("install.exe");
+}
+fn destination():string=>wizard?"":appendPart(base,leaf);
+fn pathBox(title:&string,path:&string,action:&string):string{
+    return "<div class='location'><div class='flex'><strong>"+esc(title)+"</strong><span class='spacer'></span>"+action+"</div><code>"+esc(path)+"</code></div>";
+}
+fn reveal(path:&string):string=>button("setupReveal",tr("common.openIn")+os("viewer"),path,"compact");
+fn diskView():string{
+    let action=exists(drive())?reveal(drive()):"";
+    return pathBox(tr("install.drive"),drive(),action);
+}
+fn shownGame(g:&Json):string{
+    let dir=parent(activePath(g));
+    let label=str(g,"name");
+    if lower(label)+".exe"==lower(file(activePath(g))) && lower(label)!=lower(file(dir)){label+="  ·  "+file(dir);}
+    return pathBox(label,dir,reveal(dir));
+}
+export fn setupHub():string{
+    if installing(){return setupRunning();}
+    let last=readLast();let root=preferred();
+    let body=pathBox(tr("install.defaultFolder"),root,(exists(root)?reveal(root):"")+button("setupDefault",tr("common.change"),"","compact"));
+    if root!=standard(){body+=button("setupStandard",tr("install.restoreFolder"),"","link");}
+    if last.has("installID"){body+=button("setupLast",tr("install.last"));}
+    body+=diskView();
+    let items=all();let shown=0;
+    for(let i=items.length;i>0 && shown<4;i-=1){
+        let g=clone(items[i-1]);
+        if store(g)=="" && (yes(g,"installedByVela") || startsWith(activePath(g),drive()+"/") || startsWith(activePath(g),root+"/")) && exists(activePath(g)){
+            if shown==0{body+=("<div class='heading'>"+tr("install.inLibrary")+"</div>");}
+            body+=shownGame(g);shown+=1;
+        }
+    }
+    return modal(tr("install.title"),tr("install.intro"),body,button("setupManual",tr("install.locate"))+button("setupPick",tr("install.choose"),"","primary"));
+}
+fn draft(data:&Json){
+    if data.has("setupName"){leaf=trim(str(data,"setupName"));}
+    if data.has("nativePanels"){panels=yes(data,"nativePanels");}
+    if data.has("useWizard"){wizard=yes(data,"useWizard");}
+}
+fn preview():string{
+    let label=formatName()+" · Mach9";
+    let body=pathBox(label,source,button("setupPick",tr("install.other"),"","compact"));
+    body+=toggle(tr("install.letDecide"),"useWizard",wizard);
+    let description=tr("install.paste");
+    if format=="inno" || format=="nsis"{description=tr("install.autoPath");}
+    if format=="msi"{description=tr("install.msi");}
+    let space=os("installIO","space",base);
+    let prefix=windowsPath(base);if !endsWith(prefix,"\\"){prefix+="\\";}
+    body+=("<div class='setupTarget' id='customTarget'><div class='flex'><span class='heading'>"+tr("install.macFolder")+"</span><span class='spacer'></span><span class='setupNote'>")+(space==""?"":tr("install.free")+esc(space))+"</span>"+button("setupChoose",tr("common.change"),"","compact")+"</div><code id='macDest'>"+esc(appendPart(base,leaf))+"</code>"+
+    input(tr("install.gameFolder"),"setupName",leaf)+
+    "<div class='dest' data-mac='"+esc(appendPart(base,""))+"' data-win='"+esc(prefix)+("'><div class='flex'><b>"+tr("install.winPath")+"</b><span class='spacer'></span>")+button("setupCopy",tr("common.copy"),"","compact")+"</div><code id='winDest'>"+esc(prefix+leaf)+"</code></div>"+
+    "<p>"+esc(description)+"</p></div><div id='wizardTarget'>"+diskView()+("<p>"+tr("install.checkDrive")+"</p></div>");
+    body+=toggle(tr("settings.panels"),"nativePanels",panels);
+    return modal(tr("install.where"),tr("install.trust"),body,button("installer",tr("common.back"))+button("setupStart",tr("install.start"),"","primary"));
+}
+export fn beginSetup(path:&string):string{
+    if installing(){notice(tr("install.wait"));return setupRunning();}
+    source=path;format=endsWith(lower(path),".msi")?"msi":str(decode(os("inspect",path)),"format");
+    panels=os("prefs","installer.panels")!="off";
+    base=preferred();leaf=suggested(path);approvedPath="";
+    let n=lower(file(path));
+    wizard=includes(n,"steamsetup") || includes(n,"epicinstaller") || includes(n,"epicgameslauncher");
+    return preview();
+}
+export fn setupChosen(p:&string,defaultFolder:bool):string{
+    if defaultFolder{os("setPref","installer.root",p);return setupHub();}
+    base=p;approvedPath="";return preview();
+}
+export fn setupPlan(path:&string,kind:&string,target:&string,allowExisting:bool):Json{
+    let plan=basic(true,metal(),"Installer","installer");
+    let args=[Json.String(path)];
+    let win=windowsPath(target);
+    if kind=="msi"{
+        args=[Json.String("msiexec"),Json.String("/i"),Json.String(windowsPath(path))];
+        if target!=""{args.push(Json.String("INSTALLDIR="+win));}
+    }else if target!="" && (kind=="inno" || kind=="nsis"){
+        args=[Json.String(os("resources")+"/VelaSetup.exe"),Json.String(kind),Json.String(windowsPath(path)),Json.String(win)];
+    }
+    put(plan,"args",Json.Array(args));set(plan,"cwd",parent(path));
+    set(plan,"source",path);set(plan,"destination",target);set(plan,"installID",os("uuid"));
+    put(plan,"allowExisting",Json.Boolean(allowExisting));return plan;
+}
+fn copyWindows(path:&string){
+    if path!="" && os("installIO","copy",windowsPath(path))=="1"{notice(tr("install.copied"));}
+}
+fn confirmation(path:&string):string{
+    return modal(tr("install.notEmpty"),tr("install.replace"),pathBox(tr("install.macFolder"),path,reveal(path)),button("setupBack",tr("install.edit"))+button("setupOverwrite",tr("install.accept"),"","primary"));
+}
+fn start(data:&Json,confirm:bool):string{
+    if installing(){return setupRunning();}
+    draft(data);let dest=destination();
+    if os("installIO","file",source)!="1" || (format!="msi" && !yes(decode(os("inspect",source)),"valid")){
+        notice(tr("install.invalid"));return preview();
+    }
+    if !wizard{
+        if leaf=="" || os("installIO","name",leaf)!=leaf{notice(tr("install.invalidName"));return preview();}
+        let err=os("installIO","check",dest);
+        if err=="occupied"{
+            if !confirm || approvedPath!=dest{approvedPath=dest;return confirmation(dest);}
+        }else if err!=""{notice(err);return preview();}
+    }
+    let plan=setupPlan(source,format,dest,confirm && approvedPath==dest);
+    put(plan,"nativePanels",Json.Boolean(panels));
+    if !submit(plan){return preview();}
+    os("setPref","installer.panels",panels?"on":"off");
+    approvedPath="";prepared=false;active=plan;
+    return setupRunning();
+}
+fn liveLocation():string=>str(active,"browsed")==""?str(active,"destination"):str(active,"browsed");
+export fn setupBrowsed(id:&string,path:&string){
+    if installing() && str(active,"installID")==id{
+        let currentSetup=clone(active);set(currentSetup,"browsed",path);active=currentSetup;
+    }
+}
+export fn setupRunning():string{
+    let dest=liveLocation();
+    let body="";
+    if dest!=""{
+        body+=pathBox(str(active,"browsed")==""?tr("install.selected"):tr("install.recent"),dest,exists(dest)?reveal(dest):"");
+        body+=pathBox(tr("install.forSetup"),windowsPath(dest),button("setupCopyLive",tr("common.copy"),"","compact"));
+    }
+    body+=diskView();
+    if yes(active,"nativePanels"){body+=("<p>"+tr("install.browse")+"</p>");}
+    body+=("<div class='location'><div class='flex'><strong>"+tr("install.manual")+"</strong><span class='spacer'></span>")+button("setupBrowseLive",tr("install.selectFolder"),"","compact")+("</div><p>"+tr("install.manualHint")+"</p></div>");
+    body+=("<p>"+tr("install.scanLater")+"</p>");
+    return modal(prepared?tr("install.running"):tr("install.preparing"),file(str(active,"source")),body,"");
+}
+export fn setupPrepared(id:&string){if str(active,"installID")==id{prepared=true;}}
+export fn finishSetup(e:&Json){
+    refreshBottles();
+    result=Json.Object([field("source",str(active,"source")),field("destination",str(active,"destination")),field("browsed",str(e,"browsed")),field("installID",str(active,"installID")),field("message",str(e,"message")),el("paths",val(e,"paths"))]);
+    active=Json.Null;
+    let paths=result.items("paths");
+    if str(e,"message")=="" && paths.length==1{add(value(paths[0]),true);}
+    os("setPref","installer.last",encode(result));
+}
+export fn setupRescanned(e:&Json):bool{
+    if str(result,"installID")!=str(e,"v") || installing(){return false;}
+    let next=clone(result);put(next,"paths",val(e,"paths"));result=next;
+    os("setPref","installer.last",encode(result));return true;
+}
+export fn setupResults():string{
+    let last=readLast();let dest=str(last,"destination");let paths=last.items("paths");
+    let title=tr("install.ended");let message=str(last,"message");let body="";
+    if message!=""{title=tr("install.failed");body+="<p>"+esc(message)+"</p>";}
+    else if paths.length==0{title=tr("install.none");}
+    else{title=tr("install.discovered");}
+    if dest!="" && paths.length==0{body+=pathBox(tr("install.initial"),dest,exists(dest)?reveal(dest):"");}
+    if paths.length==0{
+        let browsed=str(last,"browsed");
+        if browsed!="" && browsed!=dest{body+=pathBox(tr("install.recent"),browsed,exists(browsed)?reveal(browsed):"");}
+        body+=("<p>"+tr("install.retryHint")+"</p>")+diskView();
+    }else{
+        if paths.length>1{body+=("<p>"+tr("install.exeCount"))+toString(paths.length)+(tr("install.pickGame")+"</p>");}
+        body+="<div class='setupFiles'>";
+        let dirs:string[]=[];
+        for(let i=0;i<paths.length;i+=1){
+            let dir=parent(value(paths[i]));let seen=false;
+            for(let z=0;z<dirs.length;z+=1){if dirs[z]==dir{seen=true;break;}}
+            if seen{continue;}
+            dirs.push(dir);
+            let info=dest!="" && dir!=dest && !startsWith(dir,dest+"/")?tr("install.alternate"):tr("install.actual");
+            body+="<article><div class='flex'><b>"+info+"</b><span class='spacer'></span>"+(exists(dir)?reveal(dir):("<span>"+tr("install.unavailable")+"</span>"))+"</div><code class='actual'>"+esc(dir)+"</code><code>"+esc(windowsPath(dir))+"</code>";
+            for(let j=0;j<paths.length;j+=1){
+                let p=value(paths[j]);if parent(p)!=dir{continue;}
+                let known=byPath(p).has("id");
+                let act=exists(p)?button("setupAdd",known?tr("install.added"):tr("common.add"),p,known?"compact":"compact primary"):("<span>"+tr("install.noFile")+"</span>");
+                body+="<div class='row setupFile'><b>"+esc(file(p))+"</b>"+act+"</div>";
+            }
+            body+="</article>";
+        }
+        body+="</div>";
+        if dest!="" && (dirs.length!=1 || dirs[0]!=dest){body+=("<div><span class='setupNote'>"+tr("install.before")+"</span><code>")+esc(dest)+"</code></div>";}
+    }
+    return modal(title,file(str(last,"source")),body,button("setupLog",tr("common.log"),"","link")+button("setupAgain",tr("install.rescan"))+button("setupManual",tr("install.selectExe"),"","primary"));
+}
+export fn chooseResult(path:&string):bool{
+    let found=readLast().items("paths");
+    for(let i=0;i<found.length;i+=1){
+        if value(found[i])==path && exists(path){return add(path,true).has("id");}
+    }
+    notice(tr("install.selectAgain"));return false;
+}
+export fn installerAction(k:&string,v:&string,d:&Json):string{
+    if k=="setupPick"{os("pick","installer");}
+    if k=="setupChoose"{chooseBase=false;draft(d);os("pick","installFolder",base);}
+    if k=="setupDefault"{chooseBase=true;os("pick","installFolder",preferred());}
+    if k=="setupStandard"{os("setPref","installer.root","");return setupHub();}
+    if k=="setupReveal"{os("reveal",v);}
+    if k=="setupBack"{return preview();}
+    if k=="setupStart" || k=="setupOverwrite"{return start(d,k=="setupOverwrite");}
+    if k=="setupCopy"{draft(d);copyWindows(destination());}
+    if k=="setupBrowseLive" && installing(){os("pick","installLive",liveLocation()==""?preferred():liveLocation());}
+    if k=="setupCopyLive"{copyWindows(liveLocation());}
+    if k=="setupLast"{return setupResults();}
+    if k=="setupLog"{os("extra","log","Installer");}
+    if k=="setupAgain"{
+        if os("installIO","rescan",str(result,"installID"))=="1"{notice(tr("install.checking"));}
+        else{notice(tr("install.rescanHint"));}
+    }
+    if k=="setupManual"{
+        let last=readLast();let paths=last.items("paths");let p=str(last,"browsed")==""?str(last,"destination"):str(last,"browsed");
+        if paths.length>0{p=parent(value(paths[0]));}
+        if !exists(p){p=drive();}
+        os("pick","installedExe",p);
+    }
+    return "";
+}
+export fn choosingDefault():bool=>chooseBase;

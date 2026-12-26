@@ -1,0 +1,16 @@
+Vela uses an altered x86-64 D3D11 build of DXVK-macOS by Gcenx, based on
+DXVK by Philip Rebohle, Joshua Ashton and contributors. The original zlib/libpng
+license and copyright are in DXVK-LICENSE.txt.
+
+Upstream release
+https://github.com/Gcenx/DXVK-macOS/tree/v1.10.3-20230507-repack
+
+DXVK-Fence.patch changes fence polling and callback ordering. It removes
+idle timeline semaphore waits, reads the completed value on demand and
+polls only while callbacks are pending. This is an altered Vela build.
+Its version string is v1.10.3-20230507-async (macOS, Vela).
+
+The Vela source tree contains the patch in assets/, the upstream pins
+in tools/deps.py and the build recipe in tools/runtime.sh. The patched
+DLL is compiled locally. Its SHA-256 is embedded in VelaPlatform at build
+time. The stock DLLs retain their original upstream checksums.

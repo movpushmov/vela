@@ -1,0 +1,93 @@
+// Additional EXEs are settings of one card, not separate games. The picker
+// supplies paths. UI events only address an entry by its assigned ID.
+import {Json} from "std/json";
+import {clone} from "std/memory";
+import {tr,os,encode,val,str,yes,put,enabled,field,flag,value,file,lower,token} from "./base";
+import {configuredTool,programPlan} from "./programs";
+import {activePath} from "./launch";
+import {running,pending,notice} from "./library";
+import {companionPage} from "./views";
+
+let editing:string="";
+let draft:Json[]=[];
+
+export fn beginCompanions(g:&Json){
+    editing=str(g,"id");draft=g.items("companions");
+}
+export fn clearCompanions(){editing="";draft=[];}
+export fn saveCompanions(g:&mut Json){
+    if editing!="" && editing==str(g,"id") && (draft.length>0 || g.has("companions")){
+        put(g,"companions",Json.Array(clone(draft)));
+    }
+}
+export fn refreshCompanions(g:&Json){
+    if editing=="" || editing!=str(g,"id"){return;}
+    let card=clone(g);saveCompanions(card);
+    os("draw","options-companions",companionPage(card));
+}
+export fn newCompanion(g:&Json,list:&Json[],path:&string):Result<Json,string>{
+    if path=="" || lower(path)==lower(activePath(g)) || lower(path)==lower(str(g,"path")){
+        return Err(tr("tool.same"));
+    }
+    let stamp=os("companionStamp",path,activePath(g));
+    if stamp==""{return Err(tr("tool.invalid"));}
+    for(let i=0;i<list.length;i+=1){
+        if lower(str(list[i],"path"))==lower(path) || str(list[i],"stamp")==stamp{
+            return Err(tr("tool.duplicate"));
+        }
+    }
+    return Ok(Json.Object([field("id",os("uuid")),field("path",path),field("stamp",stamp),flag("auto",false)]));
+}
+export fn chooseCompanions(g:&Json,e:&Json){
+    if editing=="" || editing!=str(g,"id") || str(e,"owner")!=editing{return;}
+    let paths=e.items("paths");let list=clone(draft);
+    for(let i=0;i<paths.length;i+=1){
+        let path=value(paths[i]);
+        match newCompanion(g,list,path){
+            Ok(entry)=>{list.push(entry);},
+            Err(reason)=>{notice(file(path)+" · "+reason);}
+        }
+    }
+    draft=list;refreshCompanions(g);
+}
+// Accept edits only for IDs already selected in the native picker.
+export fn readToolSettings(g:&Json,data:&Json):bool{
+    if editing=="" || editing!=str(g,"id"){return false;}
+    let edits=val(data,"tools");let next:Json[]=[];
+    for(let i=0;i<draft.length;i+=1){
+        let t=clone(draft[i]);
+        match configuredTool(t,val(edits,str(t,"id"))){
+            Ok(x)=>{next.push(x);},
+            Err(e)=>{notice(file(str(t,"path"))+" · "+e);return false;}
+        }
+    }
+    draft=next;return true;
+}
+export fn companionAction(g:&Json,k:&string,v:&string,data:&Json){
+    if editing=="" || editing!=str(g,"id"){return;}
+    if k=="companionPick"{os("pick","companionPicker",editing);return;}
+    if !token(v){return;}
+    let next:Json[]=[];
+    for(let i=0;i<draft.length;i+=1){
+        let item=clone(draft[i]);
+        if str(item,"id")==v {
+            if k=="companionRun"{
+                if !running(editing) || pending(editing){notice(tr("tool.notRunning"));return;}
+                match configuredTool(item,val(val(data,"tools"),v)){
+                    Ok(config)=>{match programPlan(config){
+                        Ok(plan)=>{
+                            let reason=os("companionRun",editing,encode(plan));
+                            if reason!=""{notice(reason);}else{notice(tr("common.opening")+file(str(item,"path"))+"…");}
+                        },
+                        Err(e)=>{notice(e);}
+                    }},
+                    Err(e)=>{notice(e);}
+                }
+                return;
+            }
+            if k=="companionRemove"{continue;}
+        }
+        next.push(item);
+    }
+    draft=next;refreshCompanions(g);
+}

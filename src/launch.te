@@ -1,0 +1,223 @@
+import {Json,integer} from "std/json";
+import {clone} from "std/memory";
+import {toString,split,trim,startsWith,endsWith,includes,slice,replaceAll} from "std/text";
+import {tr,os,decode,encode,str,val,num,yes,obj,el,field,count,flag,put,set,enabled,parent,file,lower,exists,token,digits,words} from "./base";
+
+import {rule,processorLimit,paired,copyFolder,graphicsAPI,configured,dllOverrides} from "./compatibility";
+import {automaticTools} from "./programs";
+import {automatic,manualLimit,matchDisplay,unityD3D} from "./automatic";
+
+export fn root():string=>os("root");
+export fn metal():string=>root()+"/Bottles/Metal";
+export fn steam(prefix:&string):string=>prefix+"/drive_c/Program Files (x86)/Steam/steam.exe";
+export fn epic(prefix:&string):string {
+    let dirs=["Program Files (x86)","Program Files"];
+    let bins=["Win64","Win32"];
+    for(let i=0;i<2;i+=1){for(let j=0;j<2;j+=1){
+        let p=prefix+"/drive_c/"+dirs[i]+"/Epic Games/Launcher/Portal/Binaries/"+bins[j]+"/EpicGamesLauncher.exe";
+        if exists(p){return p;}
+    }}
+    return "";
+}
+export fn store(g:&Json):string=>str(val(g,"store"),"source");
+export fn origin(g:&Json):string {
+    if store(g)!="" {return store(g);}
+    return g.textOr("sourceLabel","Другой источник");
+}
+export fn appid(g:&Json):string=>str(val(g,"store"),"appID");
+export fn copyActive(g:&Json):bool=>paired(g) && str(g,"engine")!="Wine Staging";
+export fn activePath(g:&Json):string=>copyActive(g)?copyFolder(g)+"/Game/"+file(str(g,"path")):str(g,"path");
+export fn available(g:&Json):bool=>val(g,"store").boolOr("available",true) && exists(activePath(g));
+export fn nativePanels(g:&Json):bool=>g.boolOr("nativePanels",true);
+export fn cap(g:&Json):int=>automatic(g)?0:manualLimit(g);
+// "Wine Staging" is a legacy library identifier. It selects the same save
+// location and graphics profile as before. Both profiles use the ARM64 host.
+export fn metalRoute(g:&Json,b:&Json):bool {
+    if paired(g){return copyActive(g);}
+    if str(g,"engine")=="Wine Staging"{return false;}
+    if str(g,"engine")=="Mach9 • Metal"{return true;}
+    let p=lower(str(g,"path"));
+    if str(g,"renderer")!="По профилю" && str(g,"renderer")!="" {return false;}
+    let override=str(rule(g),"engine");
+    if override!=""{return override=="metal";}
+    if startsWith(p,lower(metal())+"/") || str(b,"path")==metal(){return true;}
+    if store(g)=="Epic Games"{return false;}
+    if yes(g,"installedByVela"){return true;}
+    // Retain the registry where an imported program was installed.
+    if store(g)=="" && yes(g,"inheritDrive") && startsWith(p,lower(str(b,"path"))+"/drive_c/"){return false;}
+    if (store(g)=="Steam" && (str(b,"path")==os("home")+"/.wine" || str(b,"path")==metal())){return true;}
+    let m=val(g,"meta");
+    return str(b,"path")==metal() || !exists(str(b,"path")+"/system.reg") || (graphicsAPI(g)==9 && num(m,"bits")==64);
+}
+export fn backend(g:&Json,b:&Json):string {
+    let meta=val(g,"meta");let api=graphicsAPI(g);
+    if metalRoute(g,b){
+        if api==9{return "mtld3d";}
+        if api==8{return "WineD3D";}
+        if api==10 || api==11{return "DXMT";}
+        if api==12{return "vkd3d-proton";}
+        return "Mach9";
+    }
+    let r=automatic(g) && yes(g,"autoSetup")?"По профилю":str(g,"renderer");
+    if includes(r,"Vulkan"){return "Vulkan";}
+    if includes(r,"OpenGL"){return "WineD3D";}
+    if num(meta,"bits")==64 && (includes(r,"DXVK") || api==10 || api==11){
+        if automatic(g) && available(g) && os("canStage",activePath(g))!="1"{return "WineD3D";}
+        return "DXVK";
+    }
+    return "WineD3D";
+}
+export fn prefixFor(g:&Json,b:&Json):string {
+    if copyActive(g){return copyFolder(g)+"/Prefix";}
+    let m=metalRoute(g,b);
+    if store(g)=="" && yes(g,"isolated") && token(str(g,"id")){
+        return root()+"/Bottles/Games/"+str(g,"id")+(m?"-Metal":"-Wine");
+    }
+    if !m {
+        if str(b,"path")==metal(){return root()+"/Bottles/Staging";}
+        return str(b,"path");
+    }
+    if store(g)!="" && str(b,"path")!=os("home")+"/.wine" {return str(b,"path");}
+    let slot=str(rule(g),"prefix");
+    if store(g)=="" && slot!=""{return root()+"/Bottles/"+slot;}
+    return metal();
+}
+export fn wine():string=>os("resources")+"/wine/bin/wine";
+export fn resolution(g:&Json):int {
+    if !yes(val(g,"meta"),"unity") || store(g)=="Epic Games"{return 0;}
+    let p=str(g,"profile");
+    if p=="2К · 144"{return 1440;}
+    if p=="Больше FPS"{return 720;}
+    if p=="Качество"{return 1080;}
+    return p=="Вручную"?num(g,"height"):0;
+}
+export fn lobby(input:&string):string {
+    let t=lower(trim(input));
+    if t.length>256{return "";}
+    if startsWith(t,"<") && endsWith(t,">"){t=slice(t,1,t.length-1);}
+    if endsWith(t,"/"){t=slice(t,0,t.length-1);}
+    const base="steam://joinlobby/";
+    if !startsWith(t,base){return "";}
+    const parts=split(slice(t,base.length,t.length),"/");
+    if parts.length!=3{return "";}
+    for(let i=0;i<3;i+=1){
+        const s=parts[i];
+        if !digits(s) || os(i==0?"u32":"u64",s)!="1"{return "";}
+    }
+    return t;
+}
+export fn basic(m:bool,prefix:&string,id:&string,kind:&string):Json {
+    const env=Json.Object([field("WINEPREFIX",prefix),field("WINEDEBUG","-all,err+all"),field("WINEDLLOVERRIDES","winemenubuilder.exe=d"),field("DXVK_LOG_LEVEL","none")]);
+    return Json.Object([field("kind",kind),field("wine",wine()),field("route",m?"metal":"compatibility"),field("id",id),field("prefix",prefix),field("cwd",prefix),el("env",env)]);
+}
+// The Windows Steam instance is authoritative when its executable belongs
+// to this installation. Never borrow another account's installation.
+export fn withClient(card:&Json,b:&Json,live:&string):Json{
+    let g=clone(card);
+    if !automatic(g) || !yes(g,"discoverClient") || store(g)!="Steam" || live=="" || str(b,"path")!=os("home")+"/.wine"{return g;}
+    let original=steam(str(b,"path"));let shared=steam(metal());
+    if os("sameFile",original,shared)!="1"{return g;}
+    if lower(live)==lower(original){set(g,"engine","Wine Staging");}
+    if lower(live)==lower(shared){set(g,"engine","Mach9 • Metal");}
+    return g;
+}
+export fn command(card:&Json,b:&Json,mode:string=""):Result<Json,string>{
+    let live="";
+    if automatic(card) && store(card)=="Steam"{
+        live=str(val(decode(os("runtime","processes")),"steam.exe"),"path");
+    }
+    let g=withClient(card,b,live);
+    return launchPlan(g,b,decode(os("desktop")),mode);
+}
+export fn launchPlan(g:&Json,b:&Json,screen:&Json,mode:string=""):Result<Json,string> {
+    let id=str(g,"id");let p=activePath(g);let client=store(g);
+    let options=rule(g);
+    if copyActive(g) && os("completeCopy",copyFolder(g),encode(options))!="1"{return Err(tr("launch.invalidCopy"));}
+    if !token(id) || !available(g){return Err(tr("launch.select"));}
+    let m=metalRoute(g,b);let prefix=prefixFor(g,b);let engine=backend(g,b);
+    let name=lower(file(p));let direct=client=="";
+    let cpu=direct?processorLimit(g):0;
+    let wrapped=direct && cpu>0;
+    let tracked=endsWith(name,".exe");
+    if direct && !tracked{return Err(tr("launch.windows"));}
+    let actual=tracked?decode(os("inspect",p)):obj();
+    if tracked && (!yes(actual,"valid") || yes(actual,"dll")){return Err(tr("launch.invalid"));}
+    let spec=basic(m,prefix,id,"game");let env=val(spec,"env");
+    enabled(spec,"automatic",automatic(g));
+    let tools=automaticTools(g,tracked?p:"",mode)?;
+    if tools.length>0{put(spec,"companions",Json.Array(tools));}
+    if engine=="DXVK" && automatic(g) && num(actual,"bits")!=64{engine="WineD3D";}
+    let args:Json[]=[];let code=appid(g);let n=cap(g);
+    let overrides="winemenubuilder.exe=d";
+    if client=="Steam"{
+        if !digits(code) || os("u32",code)!="1"{return Err(tr("launch.steam"));}
+        set(spec,"steamSource",steam(str(b,"path")));
+        args.push(Json.String(steam(prefix)));args.push(Json.String("-applaunch"));args.push(Json.String(code));
+    }else if client=="Epic Games"{
+        let ref=val(g,"store");let ns=str(ref,"namespace");let item=str(ref,"itemID");
+        if !token(code) || !token(ns) || !token(item) || epic(prefix)=="" {return Err(tr("launch.epic"));}
+        args.push(Json.String(epic(prefix)));args.push(Json.String("com.epicgames.launcher://apps/"+ns+"%3A"+item+"%3A"+code+"?action=launch&silent=true"));
+    }else if wrapped{
+        args.push(Json.String(os("resources")+"/VelaRun.exe"));
+        args.push(Json.String(toString(cpu)));
+        args.push(Json.String(yes(options,"windowModes")?"display":"native"));
+        args.push(Json.String(file(p)));
+        enabled(spec,"watchChild",true);
+    }else{args.push(Json.String(p));}
+    overrides+=dllOverrides(options,"builtin","b");
+    if tracked && (!m || yes(options,"metalHud")){
+        if includes(name,";") || includes(name,"\n") || includes(name,"\r") || includes(name,"="){return Err(tr("launch.matcher"));}
+        // DXVK can create a device with DXMT's DXGI, but that combination
+        // cannot present a swap chain. Select Wine's DXGI for this EXE only.
+        let config="exe="+name;
+        if !m{config+=";dxgi=wined3d;d3d9=wined3d";}
+        if yes(options,"metalHud"){config+=";metal_hud="+(yes(g,"nativeHud")?"true":"false");}
+        set(env,"WINE_COMPATDB",config);
+    }
+    if m {
+        configured(options,env,cpu);
+        overrides+=dllOverrides(options,"disable","d");
+        let slot=str(options,"prefix");
+        if direct && slot!="" && prefix==root()+"/Bottles/"+slot{
+            set(spec,"profilePrefix",slot);
+            if options.has("windows"){set(spec,"windows",str(options,"windows"));}
+            if options.has("sharedFolders"){put(spec,"sharedFolders",val(options,"sharedFolders"));}
+        }
+    }
+    enabled(spec,"nativePanels",nativePanels(g));
+    if engine=="DXVK"{
+        if !tracked || num(actual,"bits")!=64{return Err(tr("launch.dxvk"));}
+        overrides+=";d3d11,d3d10core=n,b";
+        enabled(spec,"dxvk",true);enabled(spec,"patched",g.boolOr("dxvkFenceFix",true));
+        if n>0 {set(env,"DXVK_FRAME_RATE",toString(n));}
+    }else if engine=="mtld3d" && n>0 {set(env,"MTLD3D_CONFIG","present.maxFps="+toString(n));}
+    else if engine=="DXMT" && n>0 {set(env,"DXMT_CONFIG","d3d11.preferredMaxFrameRate = "+toString(n));}
+    else if !m {
+        set(env,"WINE_D3D_CONFIG",engine=="Vulkan"?"renderer=vulkan":"renderer=gl");
+        overrides+=";d3d9,dxgi,d3d10core,d3d11=b";
+    }
+    if yes(g,"nativeHud"){set(env,"MTL_HUD_ENABLED","1");}
+    enabled(spec,"measure",g.boolOr("measure",true));
+    if yes(spec,"measure") && (engine=="WineD3D" || engine=="Vulkan"){set(env,"WINEDEBUG","-all,err+all,+fps");}
+    if yes(spec,"measure") && !copyActive(g) && (engine=="DXVK" || engine=="DXMT" || engine=="mtld3d"){set(env,"MTL_HUD_LOG_ENABLED","1");}
+    set(env,"WINEDLLOVERRIDES",overrides);
+    if client!="Epic Games"{
+        let h=resolution(g);
+        if matchDisplay(g,screen){
+            args.push(Json.String("-screen-width"));args.push(Json.String(toString(num(screen,"width"))));
+            args.push(Json.String("-screen-height"));args.push(Json.String(toString(num(screen,"height"))));
+            enabled(spec,"configuredDisplay",true);
+        }else if h>0 && h<=4320 {
+            args.push(Json.String("-screen-width"));args.push(Json.String(toString(h*16/9)));
+            args.push(Json.String("-screen-height"));args.push(Json.String(toString(h)));
+            args.push(Json.String("-screen-fullscreen"));args.push(Json.String(yes(g,"fullscreen") || str(g,"profile")=="2К · 144" || str(g,"profile")=="Качество"?"1":"0"));
+        }
+        if unityD3D(g) && (engine=="DXVK" || engine=="DXMT" || yes(g,"force11")){args.push(Json.String("-force-d3d11"));}
+        const extra=words(str(g,"extras"))?;
+        for(let i=0;i<extra.length;i+=1){args.push(Json.String(extra[i]));}
+    }
+    put(spec,"args",Json.Array(args));put(spec,"env",env);
+    set(spec,"cwd",tracked?parent(p):p);set(spec,"exe",tracked?p:"");set(spec,"client",client);
+    set(spec,"game",str(g,"name"));let label=engine+(yes(spec,"patched")?tr("launch.patch"):"");set(spec,"backend",label);
+    return Ok(spec);
+}

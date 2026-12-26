@@ -1,0 +1,311 @@
+import {Json} from "std/json";
+import {toString,graphemeSlice,endsWith} from "std/text";
+import {tr,os,encode,decode,str,val,num,yes,esc,file,lower,token,digits,exists} from "./base";
+import {all,current,getGame,environments,bottle,running,inGame,pending,liveSteam,sortOrder,manualCards} from "./library";
+import {prefixFor,nativePanels,backend,available,origin,store,withClient,cap,appid,copyActive,activePath,metalRoute,resolution} from "./launch";
+import {modes} from "./programs";
+import {processorLimit,paired,rule,graphicsAPI,profileError} from "./compatibility";
+import {automatic,gaming,manualDraft,matchDisplay} from "./automatic";
+export fn button(kind:&string,label:&string,v:string="",style:string=""):string{
+    return "<button type='button' class='"+style+"' data-act='"+kind+"' data-v='"+esc(v)+"'>"+esc(label)+"</button>";
+}
+fn glyph(name:&string):string=>"<i class='sf' aria-hidden='true' style='--symbol:url("+os("glyph",name)+")'></i>";
+fn tool(k:&string,name:&string,title:&string,text:string="",style:string="",v:string=""):string{
+    return "<button class='tool "+style+"' type='button' title='"+esc(title)+"' aria-label='"+esc(title)+"' data-act='"+k+"' data-v='"+esc(v)+"'>"+glyph(name)+esc(text)+"</button>";
+}
+fn artwork(g:&Json,small:bool):string{
+    let custom=str(val(g,small?"customIcon":"customCover"),"key");
+    if token(custom){return "vela://art/"+custom;}
+    if store(g)=="Steam" && digits(appid(g)){
+        let key=os(small?"steamIcon":"steamCover",str(bottle(str(g,"bottleID")),"path"),appid(g));
+        if token(key){return "vela://steam/"+key;}
+    }
+    if !small && digits(appid(g)) && store(g)=="Steam" && !available(g){
+        return "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/"+appid(g)+"/library_hero.jpg";
+    }
+    return "";
+}
+fn icon(g:&Json):string {
+    let src=artwork(g,true);
+    if src!=""{return "<img class='ico' loading='lazy' src='"+esc(src)+"'>";}
+    let name=str(g,"name");
+    return "<span class='ico monogram' data-color='"+esc(name)+"'>"+esc(graphemeSlice(name,0,1))+"</span>";
+}
+fn art(g:&Json):string {
+    let src=artwork(g,false);
+    let fallback="<div class='aurora' data-color='"+esc(str(g,"name"))+"'></div>";
+    return src==""?fallback:fallback+"<img class='cover' src='"+esc(src)+"'>";
+}
+fn row(label:&string,v:&string):string=>"<div class='row'><span>"+esc(label)+"</span><b>"+esc(v)+"</b></div>";
+fn dx(g:&Json):string{
+    let api=graphicsAPI(g);return api>0?"DirectX "+toString(api):"Windows";
+}
+fn shopIcon(o:&string):string=>o=="Steam"?"gearshape.2.fill":o=="Epic Games"?"shield.fill":"folder.fill";
+fn tile(g:&Json,idx:int):string{
+    let id=str(g,"id");let selected=id==current();let ready=available(g);
+    let title=str(g,"name");let source=origin(g);let live=inGame(id);
+    let group=choiceLabel(source)+(store(g)==""?"":yes(val(g,"store"),"available")?tr("library.installed"):tr("library.install"));
+    let sub=choiceLabel(source);
+    if !ready{sub=store(g)==""?tr("library.missing"):tr("library.uninstalled");}
+    if live{sub=pending(id)?tr("library.launching"):gaming(g)?tr("library.inGame"):tr("library.running");}
+    return "<button data-act='select' data-index='"+toString(idx)+"' data-v='"+esc(id)+"' data-source='"+esc(source)+"' data-section='"+esc(group)+"' data-code='"+esc(appid(g))+"' data-fav='"+(yes(g,"favorite")?"1":"0")+"' data-ready='"+(ready?"1":"0")+"' class='tile "+(selected?"chosen ":"")+(live?"live":"")+"' title='"+esc(title)+"'>"+icon(g)+"<span class='name'><b>"+esc(title)+"</b><small>"+(live?"<em></em>":"")+esc(sub)+"</small></span>"+(yes(g,"favorite")?glyph("star.fill"):"")+"</button>";
+}
+fn logo():string=>"<svg width='31' height='31' viewBox='0 0 100 100' aria-hidden='true'><defs><linearGradient id='leftV' x2='100%' y2='100%'><stop stop-color='#ffbb7d'/><stop offset='1' stop-color='#f85224'/></linearGradient><linearGradient id='rightV' x2='100%' y2='100%'><stop stop-color='#ffcf8a'/><stop offset='1' stop-color='#ff682e'/></linearGradient></defs><path fill='url(#leftV)' d='M0 12H34L49 47L34 80Z'/><path fill='url(#rightV)' d='M39 91L72 11H100L65.4 91Z'/></svg>";
+fn side():string {
+    let games=all();let list="";
+    for(let i=0;i<games.length;i+=1){if str(games[i],"membership")!="archived" || available(games[i]){list+=tile(games[i],i);}}
+    let assoc=os("default")=="1"?"":button("association",tr("library.associate"),"","associate");
+    let header="<header>"+logo()+"<strong>Vela</strong><span class='spacer'></span>"+tool("preferences","gearshape",tr("app.title"),"","appSettings")+"</header>";
+    let find="<label class='find'>"+glyph("magnifyingglass")+("<input id='find' type='text' placeholder='"+tr("library.search")+"' aria-label='"+tr("library.search")+"' autocomplete='off'><button data-ui='clear' title='"+tr("library.clear")+"'>⌘ F</button></label>");
+    let filters=("<div class='filters'><button data-filter='' class='active'>"+tr("library.all")+"</button><button data-filter='Steam'>Steam</button><button data-filter='Epic Games'>Epic</button><button data-filter='Другой источник'>"+tr("library.others")+"</button></div>");
+    let heading=("<div class='libTitle micro'><span id='libTitle'>"+tr("library.title")+"</span><span id='total'>")+toString(games.length)+("</span><span class='spacer'></span><button id='filterMenu' data-ui='options' aria-label='"+tr("library.filter")+"' title='"+tr("library.filter")+"'>")+glyph("line.3.horizontal.decrease.circle")+("</button><button id='starred' data-ui='starred' title='"+tr("library.favoritesOnly")+"' aria-label='"+tr("library.favoritesOnly")+"'>")+glyph("star")+glyph("star.fill")+"</button></div>";
+    let library="<nav id='games' data-order='"+esc(sortOrder())+"'>"+list+("<div id='empty'>"+tr("library.noResults")+"</div></nav><template id='libraryIcons'>")+glyph("gearshape.2.fill")+glyph("shield.fill")+glyph("folder.fill")+glyph("arrow.down.circle")+"</template>";
+    let storeLink="<button class='shops' data-act='stores'>"+glyph("storefront")+(tr("library.stores")+"<span class='spacer'></span>")+glyph("arrow.down.circle")+"</button>";
+    let bottom="<div class='addRow'>"+tool("choose","plus",tr("library.add"),tr("library.add"),"addGame")+tool("installer",running("Installer")?"hourglass":"shippingbox.and.arrow.backward",tr("library.installExe"),"","installIcon")+"</div>";
+    return "<aside>"+header+find+filters+heading+library+"<footer>"+assoc+storeLink+bottom+"</footer></aside>";
+}
+// Load diagnostics on request. Selecting a game only needs the cover and its action.
+export fn performance(g:&Json):string{
+    let last=val(g,"lastRun");
+    let cache=last.has("fps") || last.has("samples");
+    let data=os("chart",str(g,"id"));
+    if data==""{data=cache?encode(last):"{}";}
+    let title=("<div class='cardTitle micro'>"+tr("chart.rate")+"<span class='spacer'></span><button data-ui='units' title='"+tr("chart.units")+"' hidden><span>"+tr("chart.ms")+"</span>")+glyph("arrow.left.arrow.right")+"</button></div>";
+    let plot="<article class='performance' data-chart='"+esc(data)+"' data-measure='"+(g.boolOr("measure",gaming(g))?"1":"0")+"'>"+title+"<div class='plot'></div></article>";
+    return modal(tr("chart.title"),str(g,"name"),plot,button("reports",tr("report.folder"))+button("latest",tr("report.latest"),"","primary"));
+}
+fn detail(g:&Json):string {
+    if !g.has("id"){return "<main class='empty'>"+logo()+("<h1>"+tr("library.empty")+"</h1><p>"+tr("library.drop")+"</p><div class='flex'>")+button("choose",tr("library.select"),"","primary")+button("installer",running("Installer")?tr("library.installing"):tr("common.install"))+"</div>"+button("settings",tr("settings.advanced"),"","link")+"</main>";}
+    let start=available(g);let id=str(g,"id");let busy=inGame(id);
+    let waiting=pending(id);let game=gaming(g);let primary=game?tr("game.play"):tr("common.run");
+    let action=waiting?tr("library.launching"):busy?(game?tr("game.return"):tr("game.returnApp")):(start?primary:(store(g)!=""?tr("common.install"):game?tr("game.find"):tr("game.findApp")));
+    let route=busy?"focus":(start?"play":(store(g)!=""?"install":"relocate"));
+    let state=waiting?tr("game.starting"):busy?(game?tr("library.inGame"):tr("library.running")):(start?tr("game.ready"):store(g)!=""?tr("library.uninstalled"):tr("game.missing"));
+    let fav=yes(g,"favorite");let source=origin(g);
+    let tools=tool("art","photo.on.rectangle",tr("game.art"),"","circle")+tool("favourite",fav?"star.fill":"star",fav?tr("game.unstar"):tr("game.star"),"",fav?"circle accent":"circle")+tool("more","ellipsis",tr("game.more"),"","circle");
+    let top="<div class='toolbar'><span class='source'>"+glyph(shopIcon(source))+esc(choiceLabel(source))+"</span><span class='status "+(start && !waiting?"":"missing")+"'><em></em>"+state+"</span><span class='spacer'></span>"+tools+"</div>";
+    let play=waiting?("<button disabled class='tool primary play'><i class='spinner'></i>"+tr("library.launching")+"</button>"):tool(route,busy?"arrow.up.forward":start?"play.fill":store(g)!=""?"arrow.down.to.line":"folder",action,action,"primary play",id);
+    if start && !busy && modes(g).length>0{
+        play="<div class='playGroup'>"+play+tool("modes","chevron.down",tr("game.modes"),"","primary variant",id)+"</div>";
+    }
+    let links="";
+    if start || busy{
+        if game || g.boolOr("measure",false){
+            links=tool("performance","chart.xyaxis.line",tr("chart.tooltip"),tr("chart.button"),"link")+tool("overlay","waveform.path.ecg.rectangle",tr("game.overlayReports"),tr("hud.title"),running(id)?"link live":"link");
+        }else{links=tool("folder","folder",tr("game.reveal"),tr("game.folder"),"link");}
+    }else if store(g)!=""{links=tool("stores","storefront",tr("library.stores"),tr("library.stores"),"link");}
+    if g.items("companions").length>0{links+=tool("companions","puzzlepiece.extension",tr("tool.title"),tr("tool.tab"),"link");}
+    links+=tool("settings","slider.horizontal.3",tr("settings.advanced"),tr("common.configure"),"link");
+    let title="<div class='intro'><h1>"+esc(str(g,"name"))+"</h1><div class='actions'>"+play+"<div class='controls'>"+links+"</div></div></div>";
+    let data=" data-fav='"+(fav?"1":"0")+"' data-id='"+esc(id)+"' data-viewer='"+esc(os("viewer"))+"' data-ready='"+(start?"1":"0")+"' data-store='"+esc(store(g))+"'";
+    return "<main"+data+"><section class='hero'>"+art(g)+"<div class='shade'></div>"+top+title+"</section></main>";
+}
+export fn shell():string {
+    return "<div class='app'>"+side()+detail(getGame(current()))+"</div>";
+}
+export fn modal(title:&string,desc:&string,content:&string,actions:&string):string {
+    return "<div class='scrim'><section role='dialog' class='modal'><div class='flex'><h2>"+esc(title)+"</h2><span class='spacer'></span>"+button("close","×","","close")+"</div><p>"+esc(desc)+"</p><div class='options'>"+content+"</div><div class='end'>"+button("close",tr("common.close"),"","link")+actions+"</div></section></div>";
+}
+export fn input(label:&string,k:&string,t:&string):string=>"<label>"+esc(label)+"<input name='"+k+"' value='"+esc(t)+"' autocomplete='off'></label>";
+export fn toggle(title:&string,k:&string,on:bool):string=>"<label class='toggle'><input type='checkbox' name='"+k+"' "+(on?"checked":"")+"><span>"+esc(title)+"</span></label>";
+fn option(t:&string,key:&string,chosen:bool):string=>"<option value='"+esc(key)+"' "+(chosen?"selected":"")+">"+esc(t)+"</option>";
+// Existing libraries and form submissions use stable, legacy option values.
+// Translate only the captions of fixed choices. User-supplied labels bypass this function.
+export fn choiceLabel(id:&string):string{
+    if id=="Wine Staging"{return tr("graphics.compatibility");}
+    if id=="Авто"{return tr("profile.auto");}
+    if id=="Вручную"{return tr("profile.manual");}
+    if id=="По профилю"{return tr("profile.default");}
+    if id=="Больше FPS"{return tr("profile.performance");}
+    if id=="Качество"{return tr("profile.quality");}
+    if id=="2К · 144"{return tr("profile.144");}
+    if id=="Обложка"{return tr("art.cover");}
+    if id=="Иконка"{return tr("art.icon");}
+    if id=="Другой источник"{return tr("source.other");}
+    if id=="Скрыт"{return tr("hud.hidden");}
+    if id=="Слева сверху"{return tr("hud.topLeft");}
+    if id=="Справа сверху"{return tr("hud.topRight");}
+    if id=="Слева снизу"{return tr("hud.bottomLeft");}
+    if id=="Справа снизу"{return tr("hud.bottomRight");}
+    if id=="Только FPS"{return tr("hud.fps");}
+    if id=="Подробно"{return tr("hud.details");}
+    if id=="В игре"{return tr("library.inGame");}
+    if id=="Без лимита"{return tr("limit.unlimited");}
+    return id;
+}
+export fn appSettings():string{
+    let mode=os("languageMode");
+    let system=tr("app.automatic")+" · "+(os("systemLanguage")=="ru"?"Русский":"English");
+    let choices=option(system,"auto",mode=="auto")+option("English","en",mode=="en")+option("Русский","ru",mode=="ru");
+    let field="<label>"+esc(tr("app.language"))+"<select name='language'>"+choices+"</select></label>";
+    if os("lastBackup")!=""{field+=button("backup",tr("upgrade.reveal"));}
+    return modal(tr("app.title"),tr("app.explain"),field,button("applyLanguage",tr("common.save"),"","primary"));
+}
+export fn pick(label:&string,k:&string,t:&string,list:&string[]):string {
+    let opts="";
+    for(let i=0;i<list.length;i+=1){opts+=option(choiceLabel(list[i]),list[i],list[i]==t);}
+    return "<label>"+esc(label)+"<select name='"+k+"'>"+opts+"</select></label>";
+}
+fn environmentLabel(item:&Json):string{
+    let name=str(item,"name");
+    if name=="Wine Staging" && str(item,"path")==os("root")+"/Bottles/Staging"{return tr("graphics.compatibility");}
+    return name;
+}
+fn wineOptions():string{
+    let list=environments();
+    let t=("<article><div class='row'>Mach9 · DXMT, mtld3d, D3D12<b>"+tr("environment.bundled")+"</b></div><div class='row'>Mach9 · DXVK, WineD3D<b>"+tr("environment.bundled")+"</b></div><div class='row'>SteamCMD<b>"+tr("environment.bundled")+"</b></div></article>");
+    for(let i=0;i<list.length;i+=1){
+        t+="<div><b>"+esc(environmentLabel(list[i]))+"</b><p>"+esc(str(list[i],"path"))+"</p>"+button("prefix",tr("common.openIn")+os("viewer"),str(list[i],"id"))+"</div>";
+    }
+    if profileError(){t=("<p class='accent'>"+tr("environment.compatibilityCheck")+"</p>")+t;}
+    if manualCards()>0{t=button("autoAll",tr("environment.autoAll")+toString(manualCards()))+t;}
+    return ("<p>"+tr("environment.explain")+"</p>")+t+"<div class='flex'>"+button("data",tr("environment.data"))+button("addBottle",tr("environment.connect"))+"</div>";
+}
+fn details(card:&Json):string{
+    let b=bottle(str(card,"bottleID"));let g=withClient(card,b,liveSteam());
+    let spec=dx(g);let bits=num(val(g,"meta"),"bits");
+    if bits>0{spec+=" · "+toString(bits)+tr("unit.bits");}
+    if yes(val(g,"meta"),"unity"){spec+=" · Unity";}
+    let body=input(tr("field.name"),"name",str(g,"name"));
+    if store(g)==""{body+=pick(tr("field.source"),"sourceLabel",origin(g),["Другой источник","Steam","Epic Games"]);}
+    let info=row(tr("field.program"),spec);
+    if store(g)!=""{info+=row(tr("art.store"),store(g)+" · "+appid(g));}
+    if available(g){
+        let engine=backend(g,b);let h=resolution(g);let n=cap(g);
+        let screen=decode(os("desktop"));let hz=num(screen,"hz");
+        let size=toString(num(screen,"width"))+" × "+toString(num(screen,"height"));
+        let gpu=engine;
+        if engine=="DXVK"{gpu+=g.boolOr("dxvkFenceFix",true)?tr("graphics.patched"):" · Vulkan";}
+        if engine=="WineD3D"{gpu+=" · OpenGL";}
+        info+=row(tr("field.engine"),metalRoute(g,b)?"Mach9 · Metal":tr("graphics.compatibility"))+row(tr("field.graphics"),gpu);
+        if num(screen,"width")>0{info+=row(tr("field.display"),size+(hz>0?" · "+toString(hz)+tr("unit.hz"):""));}
+        if gaming(g){
+            let display=h>0?toString(h*16/9)+" × "+toString(h):tr("library.inGame");
+            if matchDisplay(g,screen){display=size+tr("label.firstLaunch");}
+            info+=row(tr("field.resolution"),display)+row(tr("field.fpsLimit"),n<=0?tr("limit.unlimited"):engine=="DXMT" || engine=="DXVK" || engine=="mtld3d"?toString(n):tr("common.unavailable"));
+        }
+        let profile=rule(g);
+        if profile.has("exe"){
+            info+=row(tr("field.localProfile"),profile.textOr("name",str(profile,"exe")));
+        }
+        if processorLimit(g)>0{info+=row(tr("field.cpuCount"),toString(processorLimit(g)));}
+    }
+    body+="<article>"+info+"</article>";
+    if activePath(g)!=""{body+="<code>"+esc(activePath(g))+"</code>";}
+    if str(rule(g),"saves")!=""{body+=button("saves",tr("field.saves"));}
+    return body;
+}
+export fn modePicker(g:&Json):string{
+    let names=modes(g);let list=g.items("companions");
+    let body="<input type='hidden' name='modeOwner' value='"+esc(str(g,"id"))+"'>";
+    for(let i=0;i<names.length;i+=1){
+        let files="";
+        for(let j=0;j<list.length;j+=1){
+            if str(list[j],"mode")==names[i]{
+                if files!=""{files+=" · ";}
+                files+=file(str(list[j],"path"));
+            }
+        }
+        body+="<button class='launchChoice' data-act='playMode' data-v='"+esc(names[i])+"'>"+glyph("play.fill")+"<span><b>"+esc(names[i])+"</b><small>"+esc(files)+"</small></span></button>";
+    }
+    return modal(tr("game.modes"),tr("mode.once"),body,button("companions",tr("common.configureMore")));
+}
+fn programOptions(item:&Json):string{
+    let label=str(item,"mode");let automaticStart=yes(item,"auto");
+    let kind=label!=""?"mode":automaticStart?"auto":"manual";
+    let opts=option(tr("profile.manual"),"manual",kind=="manual")+option(tr("companion.withMain"),"auto",kind=="auto")+option(tr("companion.inMode"),"mode",kind=="mode");
+    let timing=("<label>"+tr("field.launch")+"<select data-param='when'>")+opts+"</select></label>";
+    let group=("<label data-group>"+tr("mode.name")+"<input data-param='mode' maxlength='48' placeholder='"+tr("mode.placeholder")+"' value='")+esc(label)+"'></label>";
+    let delay=("<label data-delay>"+tr("companion.delay")+"<input type='number' data-param='delay' min='0' max='120' step='1' value='")+toString(item.intOr("delay",2))+"'></label>";
+    let args=("<label>"+tr("companion.arguments")+"<input data-param='arguments' maxlength='4096' value='")+esc(str(item,"arguments"))+("' placeholder='"+tr("companion.noArguments")+"'></label>");
+    return "<div class='toolOptions'>"+timing+group+delay+args+"</div>";
+}
+export fn companionPage(g:&Json):string{
+    let items=g.items("companions");let id=str(g,"id");
+    let live=running(id) && !pending(id);
+    let summary=tr("companion.group");
+    if live{summary=tr("companion.manualNow");}
+    else if pending(id){summary=tr("companion.wait");}
+    else if inGame(id){summary=tr("companion.outside");}
+    else if !endsWith(lower(activePath(g)),".exe"){summary=tr("companion.needsInstall");}
+    let html="<div class='companionHead'><div>"+glyph("puzzlepiece.extension.fill")+("<b>"+tr("tool.title")+"</b></div>")+button("companionPick",tr("companion.add"),"","compact")+"</div>";
+    if items.length==0 {
+        html+=("<div class='companionEmpty'><b>"+tr("companion.empty")+"</b><p>"+tr("companion.explain")+"</p></div>");
+    }else{html+="<p>"+summary+"</p>";}
+    for(let i=0;i<items.length;i+=1){
+        let key=str(items[i],"id");let path=str(items[i],"path");
+        if !token(key){continue;}
+        let found=exists(path);
+        html+="<article class='companion' data-tool='"+esc(key)+"'><div class='companionHead'><div>"+glyph("app.dashed")+"<b title='"+esc(path)+"'>"+esc(file(path))+"</b></div>";
+        if live && found{html+=button("companionRun",tr("common.run"),key,"compact primary");}
+        html+=tool("companionRemove","trash",tr("companion.remove"),"","compact link",key)+"</div><code>"+esc(path)+"</code>";
+        if !found{html+=("<p class='accent'>"+tr("companion.missing")+"</p>");}
+        html+=programOptions(items[i])+"</article>";
+    }
+    return html+("<p class='companionNote'>"+tr("companion.trust")+"</p>");
+}
+fn pageButton(key:&string,title:&string,initial:&string):string{
+    return "<button type='button' data-page='"+key+"' aria-controls='options-"+key+"' aria-pressed='"+(key==initial?"true":"false")+"'>"+title+"</button>";
+}
+fn pageContent(key:&string,body:&string,initial:&string):string{
+    return "<div class='preferencePage' id='options-"+key+"' "+(key==initial?"":"hidden")+">"+body+"</div>";
+}
+export fn settings(card:&Json,initial:string="launch"):string {
+    if !card.has("id"){return modal(tr("settings.advanced"),tr("environment.title"),wineOptions(),"");}
+    let g=manualDraft(card);let auto=automatic(card);
+    let bottles=environments();let choices="";
+    for(let i=0;i<bottles.length;i+=1){choices+=option(environmentLabel(bottles[i]),str(bottles[i],"id"),str(bottles[i],"id")==str(g,"bottleID"));}
+    let client=store(g)!="";let x64=num(val(g,"meta"),"bits")==64;
+    let engines=["По профилю","Mach9 • Metal","Wine Staging"];
+    let renderers=["По профилю","WineD3D • OpenGL"];
+    if x64 {renderers.push("DXVK • D3D11");renderers.push("WineD3D • Vulkan");}
+    let env=pick(tr("field.engine"),"engine",str(g,"engine"),engines);
+    if paired(g) {env=("<label>"+tr("field.save")+"<select name='engine'>")+option(tr("save.copy"),"Mach9 • Metal",copyActive(g))+option(tr("save.original"),"Wine Staging",!copyActive(g))+"</select></label>";}
+    let explanation=gaming(g)?tr("settings.gameAuto"):tr("settings.appAuto");
+    let body="<div class='autoOption'>"+toggle(tr("settings.automatic"),"automatic",auto)+"<p>"+explanation+"</p></div>";
+    body+=toggle(tr("settings.panels"),"nativePanels",nativePanels(g));
+    body+=toggle(tr("settings.record"),"measure",g.boolOr("measure",gaming(g)));
+    body+="<div id='advanced' "+(auto?"hidden":"")+"><div class='grid'>"+env;
+    if !client{
+        if rule(g).has("prefix") || paired(g){
+            body+=row(tr("field.environment"),file(prefixFor(card,bottle(str(g,"bottleID")))));
+        }else{
+            body+=("<label>"+tr("field.wineEnvironment")+"<select name='bottleID'>")+choices+"</select></label>";
+        }
+        let cpu=g.intOr("cpuLimit",-1);
+        let counts=option(tr("profile.default"),"default",cpu<0)+option(tr("cpu.all"),"0",cpu==0);
+        for(let i=1;i<=32;i+=1){counts+=option(toString(i),toString(i),cpu==i);}
+        body+=("<label>"+tr("field.cpuCount")+"<select name='cpuLimit'>")+counts+"</select></label>";
+    }else{body+=row(tr("field.environment"),environmentLabel(bottle(str(g,"bottleID"))));}
+    body+=pick(tr("field.compatibilityGraphics"),"renderer",str(g,"renderer"),renderers);
+    let limits=["Без лимита","30","45","60","75","90","120","144","165","180","240"];
+    let limit=toString(cap(g));let known=false;
+    for(let i=0;i<limits.length;i+=1){if limits[i]==limit{known=true;}}
+    if cap(g)>0 && !known{limits.push(limit);}
+    body+=pick(tr("field.fpsLimit"),"fps",cap(g)==0?"Без лимита":toString(cap(g)),limits);
+    if yes(val(g,"meta"),"unity") && store(g)!="Epic Games" {
+        let heights=["В игре","720","900","1080","1440","2160"];
+        body+=pick(tr("field.height"),"height",resolution(g)==0?"В игре":toString(resolution(g)),heights);
+        body+=toggle(tr("field.fullscreen"),"fullscreen",yes(g,"fullscreen") || str(g,"profile")=="2К · 144");
+    }
+    body+="</div>";
+    if gaming(g){
+        let presets=["Вручную"];
+        if yes(val(g,"meta"),"unity") && store(g)!="Epic Games"{presets.push("Больше FPS");presets.push("Качество");presets.push("2К · 144");}
+        if presets.length>1{body+=pick(tr("field.profile"),"preset",str(g,"profile"),presets);}
+    }
+    if x64{body+=toggle(tr("settings.dxvkFix"),"dxvkFenceFix",g.boolOr("dxvkFenceFix",true));}
+    if !client && !paired(g) && !rule(g).has("prefix"){
+        body+=toggle(tr("settings.separate"),"isolated",yes(g,"isolated"));
+    }
+    if store(g)!="Epic Games"{body+=input(tr("settings.launch"),"extras",str(g,"extras"));}
+    let help=tr("settings.limitHint");
+    if !client{help+=tr("settings.saveHint");}
+    if client{help+=tr("settings.restartClient");}
+    if x64{help+=tr("settings.dxvkHint");}
+    body+="<p>"+help+"</p>";
+    body+="</div>";
+    let tabs=("<div class='preferenceTabs' role='group' aria-label='"+tr("settings.section")+"'>")+pageButton("launch",tr("field.launch"),initial)+pageButton("companions",tr("tool.tab"),initial)+pageButton("details",tr("settings.details"),initial)+pageButton("wine",tr("environment.title"),initial)+"</div>";
+    let pages=pageContent("launch",body,initial)+pageContent("companions",companionPage(card),initial)+pageContent("details",details(card),initial)+pageContent("wine",wineOptions(),initial);
+    return modal(tr("settings.advanced"),str(g,"name"),tabs+pages,button("reset",tr("common.default"))+button("save",tr("common.save"),"","primary"));
+}

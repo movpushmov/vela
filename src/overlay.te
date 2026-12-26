@@ -1,0 +1,78 @@
+import {Json} from "std/json";
+import {toString, slice, indexOf, replaceAll} from "std/text";
+import {tr,os,str,num,yes,val,esc,encode} from "./base";
+import {getGame,current,notice} from "./library";
+import {modal,button,pick,toggle,choiceLabel} from "./views";
+let panelId:string="";
+let previousText:string="—";
+
+fn mode(id:&string):string {
+    let t=os("prefs",id+".mode");
+    return t==""?"Скрыт":t;
+}
+fn metric(p:&Json,k:&string):string{
+    if !p.has(k){return "—";}
+    let s=encode(val(p,k));
+    let n=indexOf(s,".",0);
+    let result=n>=0 && n+2<s.length?slice(s,0,n+2):s;
+    return os("language")=="ru"?replaceAll(result,".",","):result;
+}
+export fn overlaySettings(g:&Json):string{
+    let id=str(g,"id");let where=os("prefs",id+".corner");
+    let corner="Слева сверху";
+    if where=="1"{corner="Справа сверху";}
+    if where=="2"{corner="Слева снизу";}
+    if where=="3"{corner="Справа снизу";}
+    let body="<div class='grid'>"+pick(tr("hud.view"),"mode",mode(id),["Скрыт","Только FPS","Подробно"])+pick(tr("hud.position"),"corner",corner,["Слева сверху","Справа сверху","Слева снизу","Справа снизу"])+"</div>"+
+    toggle(tr("hud.metal"),"nativeHud",yes(g,"nativeHud"))+
+    ("<article><div class='row'>"+tr("hud.panel")+"<b>⌃ ⇧ V</b></div><div class='row'>"+tr("hud.switch")+"<b>⌃ ⇧ 1</b></div><div class='row'>"+tr("hud.info")+"<b>⌃ ⇧ 2</b></div><div class='row'>"+tr("hud.saveMinute")+"<b>⌃ ⇧ 3</b></div><div class='row'>"+tr("hud.toggleRecord")+"<b>⌃ ⇧ 4</b></div></article><p>"+tr("hud.shortcuts")+"</p><div class='flex'>")+button("reports",tr("report.folder"))+button("latest",tr("report.latest"))+"</div>";
+    return modal(tr("hud.title"),str(g,"name"),body,button("overlaySave",tr("common.save"),"","primary"));
+}
+export fn overlaySave(id:&string,data:&Json) {
+    os("setPref",id+".mode",str(data,"mode"));
+    let t=str(data,"corner");
+    let n=t=="Справа сверху"?"1":(t=="Слева снизу"?"2":(t=="Справа снизу"?"3":"0"));
+    os("setPref",id+".corner",n);
+}
+fn floating(id:&string,p:&Json,recording:bool) {
+    let t=mode(id);let s="";
+    if t!="Скрыт"{s=previousText+" FPS";}
+    if t=="Подробно"{s+="   ·   GPU "+metric(p,"gpuMS")+tr("hud.frame")+metric(p,"intervalMS")+tr("hud.ms");}
+    if recording{s="● REC   "+s;}
+    os("runtime","text",s);
+}
+export fn overlayEvent(e:&Json){
+    let k=str(e,"kind");let id=str(e,"v");let p=val(e,"data");let rec=yes(e,"recording");
+    if k=="stale"{if id==current(){os("draw","chart",os("chart",id));}return;}
+    if k=="front"{previousText="—";panelId=id;if mode(id)!="Скрыт"{os("runtime","measure",id);}return;}
+    if k=="sample"{
+        let fps=metric(p,"fps");let line=tr("hud.frameLabel")+metric(p,"intervalMS")+tr("hud.gpu")+metric(p,"gpuMS")+tr("hud.ms");
+        if id==current(){os("draw","chart",os("chart",id));}
+        if yes(e,"front"){
+            previousText=fps;floating(id,p,rec);
+            os("runtime","readout",fps+" FPS   ·   "+line);
+        }
+        return;
+    }
+    if k=="hudClose"{os("runtime","dismiss");return;}
+    if k=="hudOpen"{
+        os("runtime","measure",id);panelId=id;
+        let g=getGame(id);
+        let text="<div class='hud'><div class='flex'><span class='title'>Vela</span><span class='spacer'></span><span>"+esc(str(e,"shortcut"))+"</span>"+button("hudClose","×","","close")+"</div><h2>"+esc(str(g,"name"))+"</h2><p id='hint'>"+esc(previousText)+" FPS   ·   "+esc(choiceLabel(mode(id)))+"</p><div class='grid' style='margin-top:16px'>"+
+        button("hudToggle",mode(id)=="Скрыт"?tr("hud.show"):tr("hud.hide"))+button("hudDetail",mode(id)=="Подробно"?tr("hud.fps"):tr("hud.expand"))+button("hudReport",tr("hud.minute"))+button("hudRecord",rec?tr("hud.stop"):tr("hud.start"),"","primary")+("</div><p style='margin-top:13px'>"+tr("hud.hotkeys")+"</p></div>");
+        os("runtime","panel",text);return;
+    }
+    let action=num(e,"key");if k=="hudToggle"{action=1;}if k=="hudDetail"{action=2;}if k=="hudReport"{action=3;}if k=="hudRecord"{action=4;}
+    let target=k=="hudKey"?id:panelId;
+    if target==""{return;}
+    if action>=1 && action<=4 {os("runtime","measure",target);}
+    if action==1 || action==2 {
+        let t=mode(target);
+        if action==1{t=t=="Скрыт"?"Только FPS":"Скрыт";}else{t=t=="Подробно"?"Только FPS":"Подробно";}
+        os("setPref",target+".mode",t);
+        if t=="Скрыт"{os("runtime","text","");}else{os("runtime","text",previousText+" FPS");}
+    }
+    if action==3{os("runtime","report",target);}
+    if action==4{os("runtime","record",target);}
+    if k!="hudKey"{os("runtime","refresh",target);}
+}

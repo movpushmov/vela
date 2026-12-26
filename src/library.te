@@ -1,0 +1,245 @@
+import {Json,integer} from "std/json";
+import {clone} from "std/memory";
+import {replaceAll,slice,endsWith,startsWith,includes,toString} from "std/text";
+import {tr,os,decode,encode,str,val,num,yes,obj,el,field,count,flag,put,set,enabled,parent,file,lower,exists,token,digits,words,entries,value} from "./base";
+import {root,metal,activePath,appid,origin,store,available,steam,epic} from "./launch";
+
+import {initProfiles,rule} from "./compatibility";
+import {owningBottle,gaming,automatic,chooseAuto} from "./automatic";
+
+let library:Json=Json.Null;
+let games:Json[]=[];
+let bottles:Json[]=[];
+let selected:string="";
+let issue:string="";
+let safe:bool=false;
+
+let live:Json=Json.Null;
+export fn notice(t:&string){issue=t;}
+export fn message():string=>issue;
+export fn setLive(v:Json){live=v;}
+export fn running(id:&string):bool=>live.has(id);
+export fn pending(id:&string):bool=>running(id) && num(live,id)<2;
+export fn attachGame(id:&string,pid:int){
+    if running(id){let d=clone(live);put(d,id,integer(pid));live=d;}
+}
+export fn sortOrder():string=>library.textOr("sortOrder","По источнику");
+export fn sortGames(order:&string){
+    if order!="По источнику" && order!="По названию" && order!="Сначала новые" && order!="В порядке добавления"{return;}
+    let data=clone(library);set(data,"sortOrder",order);library=data;persist();
+}
+// Sessions owned by a different launcher can be focused, but are never managed.
+let external:Json=Json.Null;
+let activeSteam:string="";
+export fn liveSteam():string=>activeSteam;
+export fn refreshExternal():bool{
+    let ps=decode(os("runtime","processes"));let seen=obj();
+    for(let i=0;i<games.length;i+=1){
+        let p=activePath(games[i]);
+        if startsWith(p,"/") && endsWith(lower(p),".exe") && str(val(ps,lower(file(p))),"path")==p{
+            enabled(seen,str(games[i],"id"),true);
+        }
+    }
+    let client=str(val(ps,"steam.exe"),"path");
+    let changed=client!=activeSteam || encode(seen)!=encode(external);
+    external=seen;activeSteam=client;return changed;
+}
+export fn inGame(id:&string):bool=>running(id) || external.has(id);
+export fn activateGame(g:&Json):bool{
+    let id=str(g,"id");
+    if running(id){os("runtime","activate",id);return true;}
+    return external.has(id) && os("activateExternal",activePath(g))=="1";
+}
+export fn all():Json[]=>clone(games);
+export fn environments():Json[]=>clone(bottles);
+export fn current():string=>selected;
+export fn autoSync():bool=>library.boolOr("syncStores",true);
+export fn getGame(id:&string):Json {
+    for(let i=0;i<games.length;i+=1){if str(games[i],"id")==id{return clone(games[i]);}}
+    return obj();
+}
+export fn bottle(id:&string):Json {
+    for(let i=0;i<bottles.length;i+=1){if str(bottles[i],"id")==id{return clone(bottles[i]);}}
+    if bottles.length>0{return clone(bottles[0]);}
+    return obj();
+}
+export fn byPath(path:&string):Json {
+    for(let i=0;i<games.length;i+=1){
+        if str(games[i],"path")==path || activePath(games[i])==path {return clone(games[i]);}
+    }
+    return obj();
+}
+export fn persist():bool{
+    if !safe {notice(tr("library.locked"));return false;}
+    let changes=clone(library);
+    put(changes,"games",Json.Array(clone(games)));
+    put(changes,"bottles",Json.Array(clone(bottles)));
+    set(changes,"selected",selected);
+    let payload=encode(changes);
+    if payload!="null" && os("save",payload)=="1"{return true;}
+    notice(tr("library.changed"));
+    safe=false;
+    return false;
+}
+fn addInternal(path:&string,name:&string,managed:bool=false){
+    if !managed && !exists(path+"/system.reg"){return;}
+    for(let i=0;i<bottles.length;i+=1){if str(bottles[i],"path")==path{return;}}
+    let list=clone(bottles);list.push(Json.Object([field("name",name),field("id",os("uuid")),field("path",path),field("wine","bundled")]));
+    bottles=list;
+}
+fn managedID():string{
+    addInternal(metal(),"Mach9 · Metal",true);
+    for(let i=0;i<bottles.length;i+=1){if str(bottles[i],"path")==metal(){return str(bottles[i],"id");}}
+    return "";
+}
+export fn refreshBottles(){
+    addInternal(metal(),"Mach9 · Metal");
+    addInternal(root()+"/Bottles/Staging","Wine Staging");
+}
+export fn initLibrary():bool {
+    initProfiles();
+    let raw=os("load");
+    if raw==""{
+        if exists(root()+"/Library.json") || exists(root()+"/Library-v2.json"){return false;}
+        let p=metal();
+        if exists(os("home")+"/.wine/system.reg"){p=os("home")+"/.wine";}
+        bottles=[Json.Object([field("name",tr("bottle.main")),field("id",os("uuid")),field("path",p),field("wine","bundled")])];
+        library=obj();safe=true;refreshBottles();
+        return true;
+    }
+    library=decode(raw);
+    if !library.has("games") || !library.has("bottles"){return false;}
+    games=library.items("games");bottles=library.items("bottles");
+    if bottles.length==0{return false;}
+    for(let i=0;i<games.length;i+=1){if !token(str(games[i],"id")) || str(games[i],"name")==""{return false;}}
+    refreshBottles();
+    selected=str(library,"selected");
+    if !getGame(selected).has("id") && games.length>0 {selected=str(games[0],"id");}
+    safe=true;return true;
+}
+export fn setSync(y:bool){let v=clone(library);enabled(v,"syncStores",y);library=v;persist();}
+export fn select(id:&string){
+    if getGame(id).has("id"){selected=id;persist();}
+}
+export fn replaceGame(g:&Json){
+    let items=clone(games);
+    for(let i=0;i<items.length;i+=1){
+        if str(items[i],"id")==str(g,"id"){items[i]=clone(g);games=items;return;}
+    }
+    items.push(clone(g));games=items;
+}
+export fn manualCards():int{
+    let n=0;
+    for(let i=0;i<games.length;i+=1){if !automatic(games[i]){n+=1;}}
+    return n;
+}
+export fn enableAutomatic():bool{
+    let items=clone(games);
+    for(let i=0;i<items.length;i+=1){
+        if !automatic(items[i]){let d=chooseAuto(items[i]);items[i]=d;}
+    }
+    let previous=clone(games);games=items;
+    if persist(){return true;}
+    games=previous;return false;
+}
+export fn update(g:&Json){replaceGame(g);selected=str(g,"id");persist();}
+export fn addBottle(p:&string){
+    if !exists(p+"/system.reg") || !exists(p+"/drive_c"){notice(tr("bottle.expected"));return;}
+    for(let i=0;i<bottles.length;i+=1){if str(bottles[i],"path")==p {notice(tr("bottle.known"));return;}}
+    let add=clone(bottles); add.push(Json.Object([field("name",file(p)),field("id",os("uuid")),field("path",p),field("wine","bundled")]));bottles=add;
+    persist();
+}
+fn storeKey(g:&Json):string=>str(g,"bottleID")+"|"+store(g)+"|"+lower(appid(g));
+export fn forget(id:&string){
+    let keep:Json[]=[];
+    for(let i=0;i<games.length;i+=1){
+        if str(games[i],"id")==id {
+            if store(games[i])!=""{
+                let hide=library.items("hiddenStores");hide.push(Json.String(storeKey(games[i])));
+                let tmp=clone(library);put(tmp,"hiddenStores",Json.Array(hide));library=tmp;
+            }
+        }else{keep.push(clone(games[i]));}
+    }
+    games=keep;selected="";if games.length>0{selected=str(games[0],"id");}
+    persist();
+}
+export fn fresh(name:&string,p:&string,bid:&string,meta:&Json):Json {
+    return Json.Object([field("id",os("uuid")),field("name",name),field("path",p),field("bottleID",bid),el("meta",clone(meta)),field("engine","По профилю"),field("profile","Авто"),flag("autoSetup",true),flag("firstDisplay",true),field("renderer","По профилю"),count("height",0),count("cap",0),count("fpsLimit",0),flag("measure",true),flag("fullscreen",false),flag("favorite",false),field("extras","")]);
+}
+export fn add(p:&string,installed:bool):Json {
+    let old=byPath(p);
+    if old.has("id"){select(str(old,"id"));return old;}
+    let meta=decode(os("inspect",p));
+    if !yes(meta,"valid"){notice(tr("exe.arch"));return obj();}
+    refreshBottles();
+    let bid=installed?"":owningBottle(p,bottles);
+    let portable=bid=="" && !installed;
+    if bid==""{bid=managedID();}
+    let title=file(p);title=slice(title,0,title.length-4);
+    if installed && (yes(meta,"unity") || lower(title)=="game" || lower(title)=="launcher" || lower(title)=="start"){
+        let dir=file(parent(p));if dir!=""{title=dir;}
+    }
+    let g=fresh(title,p,bid,meta);
+    if installed{enabled(g,"installedByVela",true);}
+    if !gaming(g){enabled(g,"measure",false);}
+    if !installed && !portable{enabled(g,"firstDisplay",false);enabled(g,"inheritDrive",true);}
+    let profile=rule(g);
+    if str(profile,"name")!=""{set(g,"name",str(profile,"name"));}
+    update(g);return g;
+}
+export fn syncRequest(){
+    refreshBottles();
+    if safe {os("scan",encode(Json.Array(clone(bottles))));}
+}
+export fn syncResult(rows:&Json,owned:bool,preview:bool=false) {
+    let records=clone(games);
+    let changed=false;
+    let hide=library.items("hiddenStores");
+    let list=entries(rows);
+    for(let i=0;i<list.length;i+=1){
+        let item=clone(list[i]);let key=storeKey(item);let skip=false;
+        for(let h=0;h<hide.length;h+=1){if value(hide[h])==key{skip=true;break;}}
+        if skip || appid(item)=="" || store(item)==""{continue;}
+        let idx= -1;
+        for(let j=0;j<records.length;j+=1){
+            if str(records[j],"bottleID")==str(item,"bottleID") && appid(records[j])==appid(item) && store(records[j])==store(item){idx=j;break;}
+        }
+        let installed=yes(val(item,"store"),"available");
+        if idx<0{
+            let next=fresh(str(item,"name"),str(item,"path"),str(item,"bottleID"),val(item,"meta"));
+            put(next,"store",val(item,"store"));enabled(next,"discoverClient",true);set(next,"membership",owned?"account":"cache");
+            records.push(next);changed=true;
+        }else{
+            let g=clone(records[idx]);
+            if installed && (!yes(val(g,"store"),"available") || !exists(str(g,"path")) || str(val(g,"store"),"manifest")!=str(val(item,"store"),"manifest")){
+                if !yes(val(g,"store"),"available"){enabled(g,"discoverClient",true);enabled(g,"firstDisplay",true);}
+                set(g,"path",str(item,"path"));put(g,"store",val(item,"store"));put(g,"meta",val(item,"meta"));changed=true;
+            }
+            if owned && store(g)=="Steam" && str(g,"membership")!="account"{set(g,"membership","account");changed=true;}
+            records[idx]=g;
+        }
+    }
+    if owned {
+        for(let i=0;i<records.length;i+=1){
+            let g=clone(records[i]);
+            if store(g)!="Steam" || available(g){continue;}
+            let key=storeKey(g);let found=false;let sameClient=false;
+            for(let j=0;j<list.length;j+=1){
+                if store(list[j])=="Steam" && str(list[j],"bottleID")==str(g,"bottleID"){sameClient=true;}
+                if storeKey(list[j])==key{found=true;break;}
+            }
+            if sameClient && !found && str(g,"membership")!="archived"{
+                set(g,"membership","archived");records[i]=g;changed=true;
+            }
+        }
+    }else{
+        for(let i=0;i<records.length;i+=1){
+            let ref=val(records[i],"store");
+            if yes(ref,"available") && !exists(str(ref,"manifest")) && !exists(str(records[i],"path")){
+                enabled(ref,"available",false);put(records[i],"store",ref);changed=true;
+            }
+        }
+    }
+    games=records;
+    if changed && !preview {if selected=="" && games.length>0{selected=str(games[0],"id");}persist();}
+}

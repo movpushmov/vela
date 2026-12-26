@@ -3,7 +3,7 @@ import {clone} from "std/memory";
 import {toString,split,trim,startsWith,endsWith,includes,slice,replaceAll} from "std/text";
 import {tr,os,decode,encode,str,val,num,yes,obj,el,field,count,flag,put,set,enabled,parent,file,lower,exists,token,digits,words} from "./base";
 
-import {rule,processorLimit,paired,copyFolder,graphicsAPI,configured,dllOverrides} from "./compatibility";
+import {rule,processorLimit,paired,copyFolder,graphicsAPI,configured,dllOverrides,textureCandidate} from "./compatibility";
 import {automaticTools} from "./programs";
 import {automatic,manualLimit,matchDisplay,unityD3D} from "./automatic";
 
@@ -195,6 +195,17 @@ export fn launchPlan(g:&Json,b:&Json,screen:&Json,mode:string=""):Result<Json,st
     else if !m {
         set(env,"WINE_D3D_CONFIG",engine=="Vulkan"?"renderer=vulkan":"renderer=gl");
         overrides+=";d3d9,dxgi,d3d10core,d3d11=b";
+    }
+    // Route only this lab executable to a side-by-side mtld3d. Selecting
+    // wined3d keeps Mach9's own mtld3d out of the search path. The official
+    // native D3D9 front end then resolves its Wine shim via WINEDLLPATH.
+    if direct && tracked && engine=="mtld3d" && textureCandidate(g) && num(actual,"bits")==32 && startsWith(p,root()+"/Games/"){
+        if os("textureReady")=="1"{
+            set(env,"VELA_TEXTURE_DIR",root()+"/TextureLab/"+id);
+            set(env,"WINEDLLPATH",os("resources")+"/TextureLayer");
+            set(env,"WINE_COMPATDB","exe="+name+";d3d9=wined3d;metal_hud="+(yes(g,"nativeHud")?"true":"false"));
+            overrides+=";d3d9=n";
+        }else{overrides+=";d3d9=b";}
     }
     if yes(g,"nativeHud"){set(env,"MTL_HUD_ENABLED","1");}
     enabled(spec,"measure",g.boolOr("measure",true));

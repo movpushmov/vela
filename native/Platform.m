@@ -14,7 +14,9 @@ typedef NSString *Str;
 typedef NSDictionary *Dict;
 static NSFileManager *FM(void){return [NSFileManager defaultManager];}
 static Str home(void){
-#ifdef VELA_TEST
+#ifdef VELA_TEXTURE_LAB
+    return [NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"Test Data"];
+#elif defined(VELA_TEST)
     if([NSProcessInfo.processInfo.arguments containsObject:@"--check-locale"])return [NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"LocaleLab"];
     if([NSProcessInfo.processInfo.arguments containsObject:@"--check-panels"]||[NSProcessInfo.processInfo.arguments containsObject:@"--check-install"])return [NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"InstallerLab"];
     if([NSProcessInfo.processInfo.arguments containsObject:@"--auto-lab"]&&[NSProcessInfo.processInfo.arguments containsObject:@"--check-runtime"])return [NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"AutoLab"];
@@ -252,9 +254,12 @@ static BOOL viewTests(void){return [NSProcessInfo.processInfo.arguments contains
 -(void)installMenu{
     NSMenu *main=[NSMenu new],*a=menu(main,@"Vela"),*g=menu(main,L(@"menu.programs")),*edit=menu(main,L(@"menu.edit"));
     [a addItemWithTitle:L(@"menu.about") action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
+#ifndef VELA_TEXTURE_LAB
     action(a,L(@"updates.check"),@"checkUpdates",@"");
+    action(a,L(@"menu.associate"),@"association",@"");
+#endif
     action(a,L(@"app.menu"),@"preferences",@",");
-    action(a,L(@"menu.advanced"),@"settings",@"");action(a,L(@"menu.associate"),@"association",@"");
+    action(a,L(@"menu.advanced"),@"settings",@"");
     [a addItemWithTitle:L(@"menu.hide") action:@selector(hide:) keyEquivalent:@"h"];
     [a addItemWithTitle:L(@"menu.quit") action:@selector(terminate:) keyEquivalent:@"q"];
     action(g,L(@"menu.add"),@"choose",@"o");action(g,L(@"common.installer"),@"installer",@"I");action(g,L(@"common.run"),@"play",@"r");action(g,L(@"menu.lobby"),@"lobby",@"l");action(g,L(@"menu.refresh"),@"sync",@"u");action(g,L(@"menu.overlay"),@"overlay",@"P");action(g,L(@"menu.stores"),@"stores",@"M");
@@ -275,7 +280,9 @@ static BOOL viewTests(void){return [NSProcessInfo.processInfo.arguments contains
     if(viewTests()){checkViews();return;}
 #endif
     [self installMenu];
+#ifndef VELA_TEXTURE_LAB
     startUpdates();
+#endif
     window=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,1140,760) styleMask:NSWindowStyleMaskFullSizeContentView|NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
     window.title=@"Vela";window.titleVisibility=NSWindowTitleHidden;window.titlebarAppearsTransparent=YES;
     window.titlebarSeparatorStyle=NSTitlebarSeparatorStyleNone;window.backgroundColor=[NSColor colorWithSRGBRed:17./255 green:18./255 blue:21./255 alpha:1];
@@ -295,6 +302,7 @@ int VelaLoop(int(*callback)(const char*)){
 #include "Automatic.inc"
 #include "Inventory.inc"
 #include "Installer.inc"
+#include "TextureLab.inc"
 #include "Session.inc"
 #include "Extras.inc"
 #include "Verification.inc"
@@ -329,7 +337,7 @@ static Str runOp(Str op,Str a,Str b){
     }
     OP("verify")return verifyPlatform();
     OP("testHost"){
-#ifdef VELA_TEST
+#if defined(VELA_TEST) || defined(VELA_TEXTURE_LAB)
         return @"1";
 #else
         return @"0";
@@ -352,12 +360,18 @@ static Str runOp(Str op,Str a,Str b){
         return [[NSRunningApplication runningApplicationWithProcessIdentifier:[match[@"pid"]intValue]] activateWithOptions:0]?@"1":@"0";
     }
     OP("default"){
-#ifdef VELA_TEST
+#ifdef VELA_TEXTURE_LAB
+        return @"1";
+#elif defined(VELA_TEST)
         return [NSProcessInfo.processInfo.arguments containsObject:@"--preview-library"]?@"1":@"0";
 #else
         return isDefault()?@"1":@"0";
 #endif
     }
+#ifdef VELA_TEXTURE_LAB
+    OP("associate")return @"";
+    OP("offer")return @"0";
+#else
     OP("associate"){claimExe();return @"";}
     OP("offer"){
 #ifdef VELA_TEST
@@ -367,11 +381,22 @@ static Str runOp(Str op,Str a,Str b){
         if([u boolForKey:@"DidOfferExeV2"]||isDefault())return @"0";
         [u setBool:YES forKey:@"DidOfferExeV2"];return @"1";
     }
+#endif
     OP("reveal"){reveal(a);return @"";}
     OP("exists")return has(a)?@"1":@"0";
     OP("u32")return positive(a,YES)?@"1":@"0";
     OP("u64")return positive(a,NO)?@"1":@"0";
     OP("profiles")return encode(profileCatalog());
+    OP("recommendations")return encode(recommendations());
+#ifdef VELA_TEXTURE_LAB
+    OP("textureLab")return @"1";
+    OP("textureReady")return textureReady()?@"1":@"0";
+    OP("textureMode")return textureMode(a)?@"1":@"0";
+    OP("textureSet")return setTextureMode(a,[b isEqual:@"1"])?@"1":@"0";
+    OP("textureStats")return textureStats(a);
+#else
+    OP("textureLab")return @"0";
+#endif
     OP("completeCopy")return completeCopy(a,json(b))?@"1":@"0";
     OP("desktop")return encode(currentDesktop());
     OP("canStage")return canStageDXVK(a)?@"1":@"0";

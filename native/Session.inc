@@ -25,7 +25,7 @@ static void refreshFront(void);
 static void stopTrace(Run *s){if(s.trace.running)[s.trace terminate];s.trace=nil;}
 static NSMutableDictionary *cleanEnv(Dict env){
     NSMutableDictionary *d=[NSProcessInfo.processInfo.environment mutableCopy];
-    for(Str k in d.allKeys)for(Str pre in @[@"WINE",@"DXVK_",@"DXMT_",@"MTL_HUD",@"MVK_CONFIG",@"MTLD3D",@"FEX_",@"DYLD_"])if([k hasPrefix:pre])[d removeObjectForKey:k];
+    for(Str k in d.allKeys)for(Str pre in @[@"WINE",@"DXVK_",@"DXMT_",@"MTL_HUD",@"MVK_CONFIG",@"MTLD3D",@"VELA_TEXTURE_",@"FEX_",@"DYLD_"])if([k hasPrefix:pre])[d removeObjectForKey:k];
     [d addEntriesFromDictionary:env];return d;
 }
 static NSTask *process(Str executable,NSArray *args,Str folder,Dict env){
@@ -115,6 +115,12 @@ static Str prepare(Dict p){
                !mkdirp(src)||!sharedDir(src,dest))return L(@"env.sharedFolder");
         }
     }
+#ifdef VELA_TEXTURE_LAB
+    if (p[@"env"][@"VELA_TEXTURE_DIR"]) {
+        Str error=prepareTextureLayer(p);
+        if (error.length) return error;
+    }
+#endif
     if(p[@"steamSource"]){
         Str to=[p[@"args"]firstObject];Str source=p[@"steamSource"];
         if(!has(source)||!sharedDir(source.stringByDeletingLastPathComponent,to.stringByDeletingLastPathComponent))return L(@"env.steam");

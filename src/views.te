@@ -1,10 +1,10 @@
 import {Json} from "std/json";
-import {toString,graphemeSlice,endsWith} from "std/text";
+import {toString,graphemeSlice,endsWith,startsWith} from "std/text";
 import {tr,os,encode,decode,str,val,num,yes,esc,file,lower,token,digits,exists} from "./base";
 import {all,current,getGame,environments,bottle,running,inGame,pending,liveSteam,sortOrder,manualCards} from "./library";
 import {prefixFor,nativePanels,backend,available,origin,store,withClient,cap,appid,copyActive,activePath,metalRoute,resolution} from "./launch";
 import {modes} from "./programs";
-import {processorLimit,paired,rule,graphicsAPI,profileError} from "./compatibility";
+import {processorLimit,paired,rule,graphicsAPI,profileError,textureLab,textureCandidate,recommendation} from "./compatibility";
 import {automatic,gaming,manualDraft,matchDisplay} from "./automatic";
 export fn button(kind:&string,label:&string,v:string="",style:string=""):string{
     return "<button type='button' class='"+style+"' data-act='"+kind+"' data-v='"+esc(v)+"'>"+esc(label)+"</button>";
@@ -96,7 +96,13 @@ fn detail(g:&Json):string {
     }else if store(g)!=""{links=tool("stores","storefront",tr("library.stores"),tr("library.stores"),"link");}
     if g.items("companions").length>0{links+=tool("companions","puzzlepiece.extension",tr("tool.title"),tr("tool.tab"),"link");}
     links+=tool("settings","slider.horizontal.3",tr("settings.advanced"),tr("common.configure"),"link");
-    let title="<div class='intro'><h1>"+esc(str(g,"name"))+"</h1><div class='actions'>"+play+"<div class='controls'>"+links+"</div></div></div>";
+    let badge="";
+    if recommendation(g).has("confidence"){
+        let text=tr("compatibility.title");
+        if labEligible(g){text=os("textureMode",id)=="1"?tr("texture.active"):tr("texture.off");}
+        badge=tool("labDetails","square.3.layers.3d",tr("compatibility.title"),text,"labBadge");
+    }
+    let title="<div class='intro'>"+badge+"<h1>"+esc(str(g,"name"))+"</h1><div class='actions'>"+play+"<div class='controls'>"+links+"</div></div></div>";
     let data=" data-fav='"+(fav?"1":"0")+"' data-id='"+esc(id)+"' data-viewer='"+esc(os("viewer"))+"' data-ready='"+(start?"1":"0")+"' data-store='"+esc(store(g))+"'";
     return "<main"+data+"><section class='hero'>"+art(g)+"<div class='shade'></div>"+top+title+"</section></main>";
 }
@@ -139,10 +145,37 @@ export fn appSettings():string{
     let choices=option(system,"auto",mode=="auto")+option("English","en",mode=="en")+option("Русский","ru",mode=="ru");
     let field="<label>"+esc(tr("app.language"))+"<select name='language'>"+choices+"</select></label>";
     let version="Vela "+esc(os("appVersion"));
+    if textureLab(){field+="<p>Vela Texture Lab · "+version+"</p>";}else{
     field+="<article class='updates'><div class='flex'><b>"+version+"</b><span class='spacer'></span>"+button("checkUpdates",tr("updates.check"))+"</div>";
     field+=toggle(tr("updates.auto"),"autoUpdates",os("autoUpdates")=="1")+"<p>"+esc(tr("updates.explain"))+"</p></article>";
+    }
     if os("lastBackup")!=""{field+=button("backup",tr("upgrade.reveal"));}
     return modal(tr("app.title"),tr("app.explain"),field,button("applyLanguage",tr("common.save"),"","primary"));
+}
+export fn labEligible(g:&Json):bool {
+    return textureCandidate(g) && startsWith(str(g,"path"),os("root")+"/Games/") && backend(g,bottle(str(g,"bottleID")))=="mtld3d";
+}
+export fn labDetails(g:&Json):string{
+    let r=recommendation(g);let state=str(r,"confidence");
+    let id=str(g,"id");let on=os("textureMode",id)=="1";
+    let evidence=state=="tested"?tr("compatibility.tested"):state=="upstream"?tr("compatibility.upstream"):tr("compatibility.suggested");
+    let desc=str(val(r,"description"),os("language"));
+    let body="<div class='labNote'><b>"+esc(evidence)+"</b><p>"+esc(desc)+"</p></div>";
+    let action="";
+    if labEligible(g){
+        if os("textureReady")=="1"{
+            let stats=decode(os("textureStats",id));
+            body+="<div class='labMode'>"+button("textureSelect",tr("texture.original"),"0",on?"":"picked")+button("textureSelect",tr("texture.hd"),"1",on?"picked":"")+"</div>";
+            body+="<p>"+esc(tr("texture.hint"))+"</p>";
+            if stats.has("frames"){
+                body+="<div class='labRow'><b>"+esc(running(id)?tr("texture.session"):tr("texture.previous"))+"</b><small>"+toString(num(stats,"width"))+" × "+toString(num(stats,"height"))+"</small></div>";
+                body+="<div class='labStats'><span><strong>"+toString(num(stats,"generated"))+"</strong>"+esc(tr("texture.generated"))+"</span><span><strong>"+toString(num(stats,"cached"))+"</strong>"+esc(tr("texture.cached"))+"</span><span><strong>"+toString(num(stats,"active"))+"</strong>"+esc(tr("texture.drawn"))+"</span></div>";
+                if num(stats,"errors")>0{body+="<p>"+esc(tr("texture.failed"))+"</p>";}
+                action=button("labDetails",tr("texture.refresh"));
+            }
+        }else{body+="<p>"+esc(tr("texture.unavailable"))+"</p>";}
+    }
+    return modal(tr("compatibility.title"),str(g,"name")+" · Vela Texture Lab",body,action);
 }
 export fn pick(label:&string,k:&string,t:&string,list:&string[]):string {
     let opts="";

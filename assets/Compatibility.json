@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "revision": 1,
+  "entries": [
+    {
+      "bits": 32,
+      "confidence": "tested",
+      "description": {
+        "en": "Dedicated environment with four CPU cores, Windows 7, Wine audio and Metal. Texture enhancement runs locally.",
+        "ru": "Отдельная среда с четырьмя ядрами, Windows 7, звуком Wine и Metal. Обработка текстур идёт на этом Mac."
+      },
+      "options": {
+        "exe": "prototypef.exe",
+        "name": "Prototype",
+        "api": 9,
+        "engine": "metal",
+        "prefix": "Prototype",
+        "processors": 4,
+        "windows": "win7",
+        "strictLocks": true,
+        "fastX87": true,
+        "msync": true,
+        "windowModes": true,
+        "metalHud": true,
+        "builtin": [
+          "xaudio2_3",
+          "xapofx1_2",
+          "x3daudio1_5"
+        ]
+      },
+      "textureLab": true
+    },
+    {
+      "bits": 32,
+      "confidence": "suggested",
+      "description": {
+        "en": "Keeps the Steam environment. The texture trial requires a separate local copy.",
+        "ru": "Сохраняет среду Steam. Для теста текстур нужна отдельная локальная копия."
+      },
+      "options": {
+        "exe": "prototypef.exe",
+        "name": "Prototype",
+        "api": 9,
+        "store": "Steam",
+        "appID": "10150"
+      }
+    },
+    {
+      "bits": 32,
+      "confidence": "suggested",
+      "description": {
+        "en": "Campaign renderer. Multiplayer and launcher settings are kept separate.",
+        "ru": "Графика для кампании. Настройки сетевой игры и лаунчера остаются отдельными."
+      },
+      "options": {
+        "exe": "iw4sp.exe",
+        "name": "Call of Duty: Modern Warfare 2",
+        "api": 9
+      }
+    },
+    {
+      "bits": 32,
+      "confidence": "tested",
+      "description": {
+        "en": "Campaign renderer. Multiplayer and launcher settings are kept separate.",
+        "ru": "Графика для кампании. Настройки сетевой игры и лаунчера остаются отдельными."
+      },
+      "options": {
+        "exe": "iw4sp.exe",
+        "name": "Call of Duty: Modern Warfare 2",
+        "api": 9,
+        "store": "Steam",
+        "appID": "10180"
+      }
+    },
+    {
+      "bits": 32,
+      "confidence": "suggested",
+      "description": {
+        "en": "Campaign renderer. Multiplayer and launcher settings are kept separate.",
+        "ru": "Графика для кампании. Настройки сетевой игры и лаунчера остаются отдельными."
+      },
+      "options": {
+        "exe": "iw5sp.exe",
+        "name": "Call of Duty: Modern Warfare 3",
+        "api": 9
+      }
+    },
+    {
+      "bits": 32,
+      "confidence": "suggested",
+      "description": {
+        "en": "Campaign renderer. Multiplayer and launcher settings are kept separate.",
+        "ru": "Графика для кампании. Настройки сетевой игры и лаунчера остаются отдельными."
+      },
+      "options": {
+        "exe": "iw5sp.exe",
+        "name": "Call of Duty: Modern Warfare 3",
+        "api": 9,
+        "store": "Steam",
+        "appID": "42680"
+      }
+    },
+    {
+      "bits": 32,
+      "confidence": "upstream",
+      "description": {
+        "en": "The mtld3d project reports playable D3D9 rendering. Vela has not tested this build.",
+        "ru": "Разработчики mtld3d проверяли игру в режиме DirectX 9. В Vela эту сборку ещё не тестировали."
+      },
+      "options": {
+        "exe": "hl2.exe",
+        "name": "Half-Life 2",
+        "api": 9,
+        "store": "Steam",
+        "appID": "220"
+      }
+    },
+    {
+      "bits": 32,
+      "confidence": "upstream",
+      "description": {
+        "en": "The mtld3d project reports playable D3D9 rendering. Vela has not tested this build.",
+        "ru": "Разработчики mtld3d проверяли игру в режиме DirectX 9. В Vela эту сборку ещё не тестировали."
+      },
+      "options": {
+        "exe": "GTAIV.exe",
+        "name": "Grand Theft Auto IV",
+        "api": 9,
+        "store": "Steam",
+        "appID": "12210"
+      }
+    },
+    {
+      "bits": 32,
+      "confidence": "upstream",
+      "description": {
+        "en": "The mtld3d project reports playable D3D9 rendering. Vela has not tested this build.",
+        "ru": "Разработчики mtld3d проверяли игру в режиме DirectX 9. В Vela эту сборку ещё не тестировали."
+      },
+      "options": {
+        "exe": "AoK HD.exe",
+        "name": "Age of Empires II HD",
+        "api": 9,
+        "store": "Steam",
+        "appID": "221380"
+      }
+    }
+  ]
+}

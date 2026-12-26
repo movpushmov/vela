@@ -16,6 +16,25 @@ static Str verifyPlatform(void){
     for(Str name in @[@"wine/bin/wine",@"wine/bin/wineserver",@"VelaRun.exe",@"VelaSetup.exe",@"window.html",@"report.html"])
         if(!has(join(res(),name)))return [@"Missing " stringByAppendingString:name];
     if(has(join(res(),@"steamcmd.exe"))||VELA_STEAMCMD_ZIP_SHA256.length!=64||VELA_STEAMCMD_SHA256.length!=64)return @"SteamCMD packaging";
+    Dict manifest=decodeData(limited(join(res(),@"Compatibility.json"),1048576));
+    Dict catalogIndex=parseRecommendations(manifest);
+    if(!catalogIndex.count)return @"Bundled profiles";
+#ifdef VELA_TEXTURE_LAB
+    if(![catalogIndex isEqual:recommendations()])return @"Lab profile activation";
+#else
+    if(recommendations().count)return @"Lab profile isolation";
+#endif
+    Dict example=[manifest[@"entries"] firstObject];
+    NSMutableDictionary *items=[manifest mutableCopy];
+    items[@"entries"]=@[example,example];
+    if(parseRecommendations(items))return @"Duplicate profile";
+    for(Dict bad in @[@{@"prefix":@"../Test"},@{@"command":@"run"},@{@"card":@"other"},
+                      @{@"processors":@YES},@{@"api":@13},@{@"builtin":@[@"a;b"]}]) {
+        NSMutableDictionary *test=[example mutableCopy],*opts=[example[@"options"] mutableCopy];
+        [opts addEntriesFromDictionary:bad];
+        test[@"options"]=opts;items[@"entries"]=@[test];
+        if(parseRecommendations(items))return @"Unexpected profile options";
+    }
     if(!checkUpdateConfiguration())return @"Update configuration";
     NSURL *candidate=[NSURL URLWithString:@"https://github.com/movpushmov/vela/releases/download/v2.8.1/Vela-2.8.1-macOS-arm64.zip"];
     if(!validRelease(@"2.8.1",@"208.1",candidate)||validRelease(@"2.8.1",@"99",candidate)||

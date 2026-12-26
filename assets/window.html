@@ -145,6 +145,21 @@ main[data-store="Steam"] .source{color:#8cc7ff}main[data-store="Epic Games"] .so
 .preferencePage{overflow:auto;scrollbar-width:thin;padding:3px 10px 4px 3px;margin:0 -10px 0 -3px}
 .modal .preferencePage .autoOption p{margin:5px 0 0 28px}
 .autoOption:not(:has(input:checked)) p{display:none}
+.tool.labBadge{display:inline-flex;gap:8px;background:#141519bc;border:1px solid #ffffff28;backdrop-filter:blur(16px);border-radius:20px;padding:7px 12px;margin:0 0 12px;font-size:12px;font-weight:590;color:#f3f4f6}
+.tool.labBadge .sf{color:var(--ice);font-size:15px}
+.tool.labBadge:hover{background:#35353a}
+.labNote{padding:16px;border-radius:14px;background:#ffffff08;border:1px solid var(--line)}
+.labNote b{display:block;color:var(--ice);font-size:13px}
+.labNote p{margin:6px 0 0;line-height:1.5}
+.labMode,.labStats{display:grid;grid-template-columns:1fr 1fr;gap:5px;background:#101114;border:1px solid var(--line);border-radius:13px;padding:4px}
+.labMode button{background:transparent;color:#b9b9c0;border:1px solid transparent}
+.labMode .picked{color:#ff996d;background:#ff85541f;border-color:#ff855465}
+.labRow{display:flex;align-items:center;justify-content:space-between}
+.labRow small{color:#bdbec8;font-variant-numeric:tabular-nums}
+.labStats{grid-template-columns:repeat(3,minmax(0,1fr));padding:15px 0;gap:0;background:#ffffff05}
+.labStats span{text-align:center;color:#bdbec8;font-size:12px}
+.labStats span+span{border-left:1px solid var(--line)}
+.labStats strong{display:block;color:white;font-size:22px;line-height:1.3;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
 </style><body><div id="main"></div><div id="sheet"></div><div id="toast"></div><script nonce="velaview">
 let locale=__VELA_LOCALE__;
 const msg=key=>locale.strings[key]??key;

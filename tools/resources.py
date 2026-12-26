@@ -8,7 +8,7 @@ from locales import DIRECTORIES, FILES, validate
 from deps import BASE, DLLS, SPARKLE_LICENSE, STEAMCMD, STEAMCMD_URL, STEAMCMD_ZIP, digest, verify
 
 STATIC = (
-    "Components.txt", "window.html", "report.html",
+    "Compatibility.json", "Components.txt", "window.html", "report.html",
     "DXVK-Fence.patch", "DXVK-LICENSE.txt", "DXVK-NOTICE.txt",
 )
 NOTICES = ("LICENSE", "THIRD_PARTY.md")

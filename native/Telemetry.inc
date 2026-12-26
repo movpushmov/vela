@@ -47,7 +47,7 @@ static NSPanel *floatPanel(BOOL passive){
     v.title=L(@"overlay.window");v.backgroundColor=NSColor.clearColor;v.opaque=NO;v.floatingPanel=YES;v.hidesOnDeactivate=NO;v.ignoresMouseEvents=passive;v.releasedWhenClosed=NO;
     v.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorFullScreenAuxiliary|NSWindowCollectionBehaviorStationary|NSWindowCollectionBehaviorIgnoresCycle;v.level=NSStatusWindowLevel+3;v.animationBehavior=NSWindowAnimationBehaviorNone;return v;
 }
-static void hudText(Str text){
+static void drawHudText(Str text){
     if(!front||!text.length){[fpsPanel orderOut:nil];return;}
     if(!fpsPanel){fpsPanel=floatPanel(YES);fpsText=[NSTextField labelWithString:@""];fpsText.font=[NSFont monospacedDigitSystemFontOfSize:15 weight:NSFontWeightSemibold];fpsText.textColor=NSColor.whiteColor;fpsText.alignment=NSTextAlignmentCenter;fpsText.maximumNumberOfLines=1;
         NSView *v=NSView.new;v.wantsLayer=YES;v.layer.cornerRadius=10;v.layer.backgroundColor=[NSColor colorWithWhite:.07 alpha:.91].CGColor;[v addSubview:fpsText];fpsPanel.contentView=v;}
@@ -55,6 +55,28 @@ static void hudText(Str text){
     NSRect r=gameBounds(front.pid);int code=pref(front,@"corner").intValue;
     [fpsPanel setFrame:NSMakeRect(code%2?NSMaxX(r)-width-20:r.origin.x+20,code>=2?r.origin.y+20:NSMaxY(r)-57,width,37) display:NO];
     fpsText.frame=NSMakeRect(0,8,width,21);[fpsPanel orderFrontRegardless];
+}
+#ifdef VELA_TEXTURE_LAB
+// Let the user see the change even with a high-frequency FPS readout.
+// An older dismissal can never hide a newer mode change or another game.
+static uint64_t labToast;
+static Str labReadout;
+static void textureToast(Str text){
+    static uint64_t serial;
+    uint64_t stamp=labToast=++serial;
+    drawHudText(text);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,1250*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        if(labToast!=stamp)return;
+        labToast=0;drawHudText(labReadout);
+    });
+}
+#endif
+static void hudText(Str text){
+#ifdef VELA_TEXTURE_LAB
+    labReadout=[text copy];
+    if(labToast)return;
+#endif
+    drawHudText(text);
 }
 static void sample(Run *s,Dict point){
     if(s.finished||[point[@"duration"]doubleValue]<=0)return;
@@ -156,7 +178,7 @@ static void attach(Run *s,int pid){
     emit(@{@"kind":@"attached",@"v":s.key,@"pid":@(pid)});
     if([s.spec[@"measure"]boolValue])startTrace(s);
 }
-static EventHotKeyRef hot[6];
+static EventHotKeyRef hot[7];
 static EventHandlerRef handler;
 static NSTimer *watch;
 static Str shortcut=@"⌃⇧V";
@@ -171,11 +193,27 @@ static void requestPanel(void){
 }
 static OSStatus hotEvent(EventHandlerCallRef call,EventRef event,void*unused){
     EventHotKeyID k={};if(GetEventParameter(event,kEventParamDirectObject,typeEventHotKeyID,NULL,sizeof k,NULL,&k)||k.signature!=0x56454c41||!front||NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier!=front.pid)return eventNotHandledErr;
+#ifdef VELA_TEXTURE_LAB
+    if(k.id==6 && front.spec[@"env"][@"VELA_TEXTURE_DIR"]){
+        BOOL on=!textureMode(front.key);
+        if(setTextureMode(front.key,on)){
+            textureToast(L(on?@"texture.active":@"texture.off"));
+            emit(@{@"kind":@"textureChanged",@"v":front.key});
+        }
+        return noErr;
+    }
+#endif
     if(k.id==0||k.id==5)requestPanel();
     else emit(@{@"kind":@"hudKey",@"v":front.key,@"key":@(k.id),@"recording":@(front.recording!=nil)});
     return noErr;
 }
-static void unbind(void){for(int i=0;i<6;i++){if(hot[i])UnregisterEventHotKey(hot[i]);hot[i]=NULL;}hidePanel();[fpsPanel orderOut:nil];}
+static void unbind(void){
+#ifdef VELA_TEXTURE_LAB
+    labToast=0;labReadout=nil;
+#endif
+    for(int i=0;i<7;i++){if(hot[i])UnregisterEventHotKey(hot[i]);hot[i]=NULL;}
+    hidePanel();[fpsPanel orderOut:nil];
+}
 static void refreshFront(void){
     int pid=NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
     Run *next=nil;for(Run *s in jobs.allValues)if(s.pid>1&&s.pid==pid){next=s;break;}
@@ -184,7 +222,7 @@ static void refreshFront(void){
         watch=[NSTimer scheduledTimerWithTimeInterval:.45 repeats:YES block:^(NSTimer*t){refreshFront();}];
         watch.tolerance=.07;
     }
-    if(front==next){if(front&&front.received>0&&NSDate.date.timeIntervalSince1970-front.received>3.2){front.received=0;[fpsPanel orderOut:nil];emit(@{@"kind":@"stale",@"v":front.key});}return;}
+    if(front==next){if(front&&front.received>0&&NSDate.date.timeIntervalSince1970-front.received>3.2){front.received=0;hudText(@"");emit(@{@"kind":@"stale",@"v":front.key});}return;}
     unbind();front=next;if(!next)return;
     if(!handler){EventTypeSpec type={kEventClassKeyboard,kEventHotKeyPressed};InstallEventHandler(GetApplicationEventTarget(),hotEvent,1,&type,NULL,&handler);}
     UInt32 keys[]={kVK_ANSI_V,kVK_ANSI_1,kVK_ANSI_2,kVK_ANSI_3,kVK_ANSI_4,kVK_ANSI_5};
@@ -192,6 +230,12 @@ static void refreshFront(void){
         if(i==5&&hot[0])break;
         RegisterEventHotKey(keys[i],controlKey|shiftKey,(EventHotKeyID){0x56454c41,(UInt32)i},GetApplicationEventTarget(),0,&hot[i]);
     }
+#ifdef VELA_TEXTURE_LAB
+    if(front.spec[@"env"][@"VELA_TEXTURE_DIR"]){
+        RegisterEventHotKey(kVK_ANSI_6,controlKey|shiftKey,(EventHotKeyID){0x56454c41,6},GetApplicationEventTarget(),0,&hot[6]);
+        if(!hot[6])notice(L(@"texture.conflict"));
+    }
+#endif
     shortcut=hot[0]?@"⌃⇧V":hot[5]?@"⌃⇧5":@"";
     if(!hot[0]){notice(hot[5]?L(@"overlay.fallback"):L(@"overlay.conflict"));}
     emit(@{@"kind":@"front",@"v":front.key,@"shortcut":shortcut});

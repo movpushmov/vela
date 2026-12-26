@@ -89,3 +89,50 @@ static BOOL completeCopy(Str folder,Dict rule){
     }
     return YES;
 }
+
+// The bundled catalog is separate from local overrides. Only schema-checked
+// options reach launch planning. No executable scripts, downloads or paths.
+static Dict parseRecommendations(id data) {
+    if (![data isKindOfClass:NSDictionary.class] || [data count]!=3 ||
+        ![@1 isEqual:data[@"version"]] || CFGetTypeID((__bridge CFTypeRef)data[@"version"])==CFBooleanGetTypeID() ||
+        ![@1 isEqual:data[@"revision"]] || CFGetTypeID((__bridge CFTypeRef)data[@"revision"])==CFBooleanGetTypeID() ||
+        ![data[@"entries"] isKindOfClass:NSArray.class] ||
+        ![data[@"entries"] count] || [data[@"entries"] count]>2048) return nil;
+    NSMutableDictionary *index=NSMutableDictionary.new;
+    NSSet *fields=[NSSet setWithArray:@[@"bits",@"confidence",@"description",@"options",@"textureLab"]];
+    for (Dict entry in data[@"entries"]) {
+        if (![entry isKindOfClass:NSDictionary.class] ||
+            ![[NSSet setWithArray:entry.allKeys] isSubsetOfSet:fields] ||
+            ![@[@32,@64] containsObject:entry[@"bits"]] ||
+            ![@[@"tested",@"upstream",@"suggested"] containsObject:entry[@"confidence"]]) return nil;
+        Dict opts=entry[@"options"], details=entry[@"description"];
+        if (![details isKindOfClass:NSDictionary.class] || details.count!=2 ||
+            !string(details[@"en"]).length || string(details[@"en"]).length>512 ||
+            !string(details[@"ru"]).length || string(details[@"ru"]).length>512 ||
+            ![opts isKindOfClass:NSDictionary.class] || !string(opts[@"name"]).length || !opts[@"api"] ||
+            opts[@"card"] || opts[@"copy"] || opts[@"saves"] || opts[@"sharedFolders"]) return nil;
+        Dict parsed=parseCatalog(@{@"version":@1,@"rules":@[opts]});
+        if (parsed.count!=1) return nil;
+        if (entry[@"textureLab"] && (CFGetTypeID((__bridge CFTypeRef)entry[@"textureLab"])!=CFBooleanGetTypeID()
+            || ([entry[@"textureLab"] boolValue] && (opts[@"store"] || ![entry[@"confidence"] isEqual:@"tested"] ||
+            ![entry[@"bits"] isEqual:@32] || ![opts[@"api"] isEqual:@9] ||
+            ![opts[@"engine"] isEqual:@"metal"] || !opts[@"prefix"])))) return nil;
+        Str key=parsed.allKeys.firstObject;
+        if (index[key]) return nil;
+        index[key]=entry;
+    }
+    return index;
+}
+static Dict recommendations(void) {
+#ifdef VELA_TEXTURE_LAB
+    static Dict index;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        index=parseRecommendations(decodeData(limited(join(res(),@"Compatibility.json"),1048576)));
+        if (!index) index=@{@"invalid":@YES};
+    });
+    return index;
+#else
+    return @{};
+#endif
+}

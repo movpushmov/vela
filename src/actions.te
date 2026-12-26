@@ -4,14 +4,14 @@ import {startsWith,endsWith,includes,trim,split,toString} from "std/text";
 import {tr,os,encode,decode,entries,value,str,yes,num,val,el,field,put,set,enabled,esc,token,file,lower,exists} from "./base";
 import {root,metal,basic,command,available,metalRoute,prefixFor,steam,epic,appid,store,lobby,activePath,copyActive,cap} from "./launch";
 import {refreshBottles,refreshExternal,manualCards,enableAutomatic,activateGame,attachGame,sortGames,persist,all,byPath,bottle,environments,getGame,current,select,update,replaceGame,add,addBottle,notice,message,running,autoSync,setSync,setLive,forget,syncRequest,syncResult} from "./library";
-import {button,modal,input,toggle,shell,modePicker,settings,performance,appSettings} from "./views";
+import {button,modal,input,toggle,shell,modePicker,settings,performance,appSettings,labEligible,labDetails} from "./views";
 import {submit,play,storePanel,installPanel,commandPanel,useCMD,clientAction,cancelInvite,invitation,joinLobby,waitInvite} from "./stores";
 import {artView,cancelArt,applyArt,search,picture,artResponse} from "./catalog";
 import {setupBrowsed,setupHub,setupRunning,installing,setupResults,beginSetup,setupChosen,choosingDefault,installerAction,finishSetup,setupPrepared,setupRescanned,chooseResult} from "./installer";
 import {overlayEvent,overlaySettings,overlaySave} from "./overlay";
 
 import {readToolSettings,beginCompanions,clearCompanions,saveCompanions,chooseCompanions,companionAction,refreshCompanions} from "./companions";
-import {rule,profileError} from "./compatibility";
+import {rule,profileError,textureLab,recommendation} from "./compatibility";
 import {automatic,chooseAuto,gaming} from "./automatic";
 
 let incoming:Json[]=[];
@@ -162,6 +162,7 @@ fn ended(e:&Json){
 fn handle(e:&Json){
     let k=str(e,"kind");let v=str(e,"v");let d=val(e,"data");
     if startsWith(k,"hud")||k=="front"||k=="sample"||k=="stale"{overlayEvent(e);return;}
+    if k=="textureChanged"{paint();return;}
     if k=="reloaded"{paint();close();return;}
     if k=="activated"{if !sheet{refreshExternal();paint();}return;}
     if k=="ready"{
@@ -169,6 +170,11 @@ fn handle(e:&Json){
         refreshExternal();paint();os("extra","timer");
         if autoSync(){syncRequest();}
         const argv=entries(decode(os("args")));
+        if textureLab() && argv.length==2 && value(argv[1])=="--play-lab"{
+            let labGame=getGame(current());
+            if labEligible(labGame) && labGame.items("companions").length==0 && str(labGame,"extras")==""{play(labGame);}
+            return;
+        }
         if argv.length>=3 && value(argv[1])=="--installer"{
             let path=value(argv[2]);if startsWith(path,"/") && exists(path){
                 activeFile=path;showSetup(beginSetup(path));return;
@@ -236,6 +242,11 @@ fn handle(e:&Json){
     if k=="startCMD"{if useCMD(str(d,"user"),v,b){close();notice(tr("stores.cmdLaunched"));}return;}
     if id==""{return;}
     if startsWith(k,"companion"){companionAction(g,k,v,d);return;}
+    if k=="labDetails" && recommendation(g).has("confidence"){show(labDetails(g));return;}
+    if k=="textureSelect" && labEligible(g) && (v=="1" || v=="0"){
+        if os("textureSet",id,v)!="1"{notice(tr("texture.environment"));return;}
+        paint();show(labDetails(g));return;
+    }
     if k=="art"{show(artView());return;}
     if k=="catalog"{artResponse(e);return;}
     if k=="search"{search(d);return;}

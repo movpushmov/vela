@@ -5,17 +5,44 @@ import {str,os,val,yes,num,file,lower,obj,decode,set,value} from "./base";
 import {toString} from "std/text";
 
 let profiles:Json=Json.Null;
+let bundled:Json=Json.Null;
+let textures:bool=false;
+export fn textureLab():bool=>textures;
 export fn initProfiles(){
     profiles=decode(os("profiles"));
+    textures=os("textureLab")=="1";
+    bundled=decode(os("recommendations"));
 }
-export fn profileError():bool=>yes(profiles,"invalid");
-export fn rule(g:&Json):Json {
+export fn profileError():bool=>yes(profiles,"invalid") || yes(bundled,"invalid");
+fn selector(g:&Json):string {
+    let ref=val(g,"store");let client=str(ref,"source");
+    return client==""?"exe/"+lower(file(str(g,"path"))):client+"/"+str(ref,"appID");
+}
+fn localProfile(g:&Json):Json {
     let ref=val(g,"store");let client=str(ref,"source");
     let name=lower(file(str(g,"path")));
     let r=val(profiles,"card/"+str(g,"id"));
-    if !r.has("exe"){r=val(profiles,client==""?"exe/"+name:client+"/"+str(ref,"appID"));}
+    if !r.has("exe"){r=val(profiles,selector(g));}
     if name=="" || lower(str(r,"exe"))!=name || client!=str(r,"store") || str(ref,"appID")!=str(r,"appID"){return obj();}
     return r;
+}
+// A local profile is authoritative. Store ID, basename and architecture
+// must agree, even when a launcher or another edition shares a name.
+export fn recommendation(g:&Json):Json {
+    let entry=val(bundled,selector(g));let options=val(entry,"options");
+    let meta=val(g,"meta");let api=num(meta,"api");
+    if !options.has("exe") || localProfile(g).has("exe"){return obj();}
+    if lower(str(options,"exe"))!=lower(file(str(g,"path"))) || num(entry,"bits")!=num(meta,"bits"){return obj();}
+    if api>0 && api!=num(options,"api"){return obj();}
+    return entry;
+}
+export fn rule(g:&Json):Json {
+    let local=localProfile(g);
+    if local.has("exe"){return local;}
+    return val(recommendation(g),"options");
+}
+export fn textureCandidate(g:&Json):bool {
+    return textures && yes(recommendation(g),"textureLab") && !yes(g,"isolated");
 }
 export fn graphicsAPI(g:&Json):int=>rule(g).intOr("api",num(val(g,"meta"),"api"));
 export fn paired(g:&Json):bool=>str(rule(g),"copy")!="";

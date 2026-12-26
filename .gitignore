@@ -23,6 +23,7 @@ __pycache__/
 .env.*
 *.json
 !locales/*.lproj/Localizable.json
+!assets/Compatibility.json
 *.jsonl
 *.vdf
 *.acf

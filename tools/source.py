@@ -26,21 +26,22 @@ PUBLIC_IMAGES = {
 GROUPS = {
     "": ".gitattributes .gitignore README.md README.ru.md CONTRIBUTING.md Info.plist build.sh".split() + list(NOTICES),
     ".github/workflows": ["release.yml"],
-    "docs": ["Guide.ru.md", *(Path(name).name for name in PUBLIC_IMAGES)],
+    "docs": ["Guide.ru.md", "TextureLab.md", *(Path(name).name for name in PUBLIC_IMAGES)],
     "src": """actions.te automatic.te base.te catalog.te companions.te compatibility.te
         installer.te launch.te library.te main.te overlay.te programs.te stores.te
         verification.te views.te""".split(),
     "native": """Automatic.inc Charts.inc Companions.inc Extras.inc Files.inc Folder.inc
         Folders.inc Installer.inc Inventory.inc LibraryArt.inc Locale.inc Panels.inc
-        Picker.inc Platform.m PrefixUpgrade.inc Profiles.inc Session.inc Telemetry.inc Updates.inc Verification.inc
+        Picker.inc Platform.m PrefixUpgrade.inc Profiles.inc Session.inc Telemetry.inc TextureLab.inc Updates.inc Verification.inc
         run.c setup.c""".split(),
     "tests": """InstallerChecks.inc LibraryChecks.inc LocaleChecks.inc PanelChecks.inc
         TraceChecks.inc UpgradeChecks.inc WindowChecks.inc auto.c automatic.py companion.c companions.py
         device.c dialogs.c dialogs.py folders.c folders.py frames.c installer.c lab.py
-        locales.py profiles.py releases.py results.py source.py""".split(),
+        locales.py profiles.py releases.py results.py source.py texture_lab.m texture_profiles.py""".split(),
     "tools": """architectures.py deps.py engines.sh fetch.sh icon.m lab.sh locales.py publish.py releases.py resources.py runtime.sh
-        source.py test-folder.sh test-install.sh test-picker.sh test.sh""".split(),
-    "assets": STATIC,
+        source.py test-folder.sh test-install.sh test-picker.sh test.sh texture-driver.sh texture-lab.sh""".split(),
+    "native/texturelab": ["TextureLab.m","Cache.inc","Scaler.inc","Color.inc"],
+    "assets": (*STATIC, "mtld3d-Texture.patch"),
     "licenses": LICENSES,
     **{f"locales/{directory}": FILES for directory in DIRECTORIES},
 }
@@ -83,6 +84,8 @@ def read_sources(strict=False):
         for root, dirs, files in os.walk(BASE):
             if Path(root) == BASE and ".git" in dirs:
                 dirs.remove(".git")
+            if Path(root) == BASE and ".git" in files and not (BASE / ".git").is_symlink() and (BASE / ".git").is_file():
+                files.remove(".git")  # A linked worktree uses a file for its Git metadata.
             for name in dirs:
                 if (Path(root) / name).is_symlink():
                     raise SystemExit("Unexpected directory link in public tree")

@@ -11,12 +11,13 @@
 
 ## Verification
 
-Run these checks at the project root. The first three work with Python alone.
+Run these checks at the project root. The first four work with Python alone.
 
 ~~~sh
 python3 -B tools/source.py --check
 python3 -B tools/locales.py
 python3 -B tests/source.py
+python3 -B tests/releases.py
 ./build.sh release
 ./tools/test.sh --ui
 ~~~
@@ -50,3 +51,18 @@ shasum -a 256 build/Vela-source.zip
 ~~~
 
 Use `--strict` in a clean source tree to reject extra files, including build output. The ZIP writer accepts regular files from the manifest, uses fixed timestamps and permissions, and reads every entry back. Keep the signed app, caches, prefixes, logs and local compatibility catalogs outside the public source release.
+
+## Publishing
+
+1. Review the changes on `master` and the [distribution notes](THIRD_PARTY.md#distribution-scope).
+2. Open [Release Vela](https://github.com/movpushmov/vela/actions/workflows/release.yml) and choose **Run workflow** on `master`. Use **test** first. The check builds from the source ZIP, tests the UI, extracts the app archive, verifies code signing and runs the self-test. It signs the appcast and ZIP and checks both against the public key in `Info.plist`. The summary includes checksums. No release assets, drafts or tags are created in test mode.
+3. Review the summary, then run **publish** on the same commit. Leave **version** empty for the source version on the first release and the next patch thereafter. A newer source version takes precedence. You can also specify a newer stable version such as `2.9.0`. The release process stamps the source ZIP and build together, leaving the branch unchanged.
+4. Check the [latest release](https://github.com/movpushmov/vela/releases/latest) and use **Vela → Check for Updates…** on a previous updater-enabled build. A release includes the app ZIP, matching Vela source ZIP, Mach9 source references, signed `appcast.xml` and `SHA256SUMS`.
+
+Only the publishing job receives repository write access. It verifies the files after transfer, uploads them to a draft, checks the GitHub asset digests and marks the verified release as latest. A failed upload can leave an unpublished draft. Inspect that draft before retrying. Never overwrite a published version or replace the signed files. If a build needs a fix, issue a higher version.
+
+### Update signing
+
+The official workflow reads the repository Actions secret `VELA_SPARKLE_KEY` only in the signing step. This is the private Ed25519 key exported by Sparkle's `generate_keys`. Keep the original in Keychain and protect a separate backup. Never put the key in a checkout, build artifact, log or command argument. Only sign trusted, reviewed source. Losing this key can prevent users from receiving updates.
+
+Forks need their own key pair, bundle identifier, repository URLs and workflow guards. Use the pinned [Sparkle tools](https://sparkle-project.org/documentation/publishing/) and set `SUPublicEDKey` to the matching public key. The app requires a signed feed and verifies the update before extraction. Sparkle signing is separate from Apple Developer ID signing and notarization. These builds use ad hoc code signing.

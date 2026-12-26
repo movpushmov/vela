@@ -55,6 +55,30 @@ static BOOL sharedDir(Str src,Str dst){
     return [FM()createSymbolicLinkAtPath:dst withDestinationPath:src error:nil];
 }
 #include "PrefixUpgrade.inc"
+// Only invoked from the background launch queue, on the first SteamCMD run.
+// Verify the complete archive before asking the system extractor for one member.
+static NSData *steamBootstrapAt(Str archive){
+    if(![sha(limited(archive,4000000))isEqual:VELA_STEAMCMD_ZIP_SHA256])return nil;
+    NSTask *extract=process(@"/usr/bin/unzip",@[@"-p",archive,@"steamcmd.exe"],nil,@{});
+    NSPipe *pipe=NSPipe.pipe;extract.standardOutput=pipe;
+    if(![extract launchAndReturnError:nil])return nil;
+    NSData *exe=pipe.fileHandleForReading.readDataToEndOfFile;
+    [extract waitUntilExit];
+    return !extract.terminationStatus&&[sha(exe)isEqual:VELA_STEAMCMD_SHA256]?exe:nil;
+}
+static NSData *downloadSteamBootstrap(void){
+    Str temp=join(NSTemporaryDirectory(),uuid());
+    if(![FM()createDirectoryAtPath:temp withIntermediateDirectories:NO attributes:@{NSFilePosixPermissions:@0700} error:nil])return nil;
+    @try{
+        Str archive=join(temp,@"steamcmd.zip");
+        NSTask *get=process(@"/usr/bin/curl",@[@"-q",@"--silent",@"--fail",@"--location",@"--proto",@"=https",
+            @"--proto-redir",@"=https",@"--connect-timeout",@"15",@"--max-time",@"90",@"--max-filesize",@"4000000",
+            @"--output",archive,VELA_STEAMCMD_URL],temp,@{});
+        if(![get launchAndReturnError:nil])return nil;
+        [get waitUntilExit];
+        return get.terminationStatus?nil:steamBootstrapAt(archive);
+    }@finally{[FM()removeItemAtPath:temp error:nil];}
+}
 static Str prepare(Dict p){
     Str folder=p[@"prefix"],exe=p[@"wine"];Dict env=p[@"env"];
     if(![FM() isExecutableFileAtPath:exe])return L(@"env.noEngine");
@@ -98,7 +122,7 @@ static Str prepare(Dict p){
     if(p[@"cmd"]){
         Str dir=join(folder,@"drive_c/SteamCMD");Str file=join(dir,@"steamcmd.exe");
         if(!has(file)){
-            NSData *d=limited(join(res(),@"steamcmd.exe"),3000000);
+            NSData *d=downloadSteamBootstrap();
             if(!mkdirp(dir)||![sha(d)isEqual:VELA_STEAMCMD_SHA256]||![d writeToFile:file options:NSDataWritingWithoutOverwriting error:nil])return L(@"cmd.prepare");
         }
     }

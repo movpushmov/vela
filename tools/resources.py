@@ -5,7 +5,7 @@ import os
 import shutil
 from architectures import verify_arm64
 from locales import DIRECTORIES, FILES, validate
-from deps import BASE, DLLS, STEAMCMD, digest, verify
+from deps import BASE, DLLS, SPARKLE_LICENSE, STEAMCMD, STEAMCMD_URL, STEAMCMD_ZIP, digest, verify
 
 STATIC = (
     "Components.txt", "window.html", "report.html",
@@ -15,7 +15,7 @@ NOTICES = ("LICENSE", "THIRD_PARTY.md")
 LICENSES = ("DXMT.txt", "LGPL-2.1.txt", "Mach9.txt", "Teyra.txt",
             "Wine.txt", "mtld3d.txt")
 GENERATED = (
-    "AppIcon.icns", "VelaRun.exe", "VelaSetup.exe", "steamcmd.exe",
+    "AppIcon.icns", "VelaRun.exe", "VelaSetup.exe",
     "OriginalDXVK64.dll", "VelaDXVK64.dll", "d3d10core.dll",
 )
 ENGINES = ("wine",)
@@ -49,6 +49,8 @@ def bundle(dst, generated):
     directory.mkdir(exist_ok=True)
     for name in LICENSES:
         copy_file(BASE / "licenses" / name, directory / name)
+    verify(generated / "licenses/Sparkle.txt", SPARKLE_LICENSE)
+    copy_file(generated / "licenses/Sparkle.txt", directory / "Sparkle.txt")
     for name in GENERATED:
         copy_file(generated / name, dst / name)
 
@@ -57,15 +59,17 @@ def header(folder, out):
     # The patched DLL varies across toolchains. Bind its digest to this build
     # before signing. Never accept the digest of a DLL found in a game folder.
     official = {target: expected for target, expected in DLLS.values()}
-    official["steamcmd.exe"] = STEAMCMD
     for name, expected in official.items():
         verify(folder / name, expected)
     hashes = {"PATCHED": "VelaDXVK64.dll", "STOCK": "OriginalDXVK64.dll",
-              "CORE": "d3d10core.dll", "STEAMCMD": "steamcmd.exe"}
+              "CORE": "d3d10core.dll"}
     if digest(folder / hashes["PATCHED"]) == official[hashes["STOCK"]]:
         raise SystemExit("Expected a separate patched D3D11 build")
     out.write_text("".join(f'#define VELA_{key}_SHA256 @"{digest(folder / name)}"\n'
-                           for key, name in hashes.items()), encoding="ascii")
+                           for key, name in hashes.items())
+                   + f'#define VELA_STEAMCMD_URL @"{STEAMCMD_URL}"\n'
+                   + f'#define VELA_STEAMCMD_ZIP_SHA256 @"{STEAMCMD_ZIP}"\n'
+                   + f'#define VELA_STEAMCMD_SHA256 @"{STEAMCMD}"\n', encoding="ascii")
 
 
 def check_paths(path):
@@ -81,7 +85,7 @@ def check_paths(path):
 
 def check_app(app):
     contents = app / "Contents"
-    allowed = {"MacOS": {"Vela"}, "Frameworks": {"VelaPlatform.dylib"},
+    allowed = {"MacOS": {"Vela"}, "Frameworks": {"VelaPlatform.dylib", "Sparkle.framework"},
                "Resources": set(STATIC + GENERATED + NOTICES + ENGINES + DIRECTORIES) | {"licenses"}}
     if {p.name for p in contents.iterdir()} - {"Info.plist", "_CodeSignature"} != set(allowed):
         raise SystemExit("Unexpected bundle contents")
@@ -90,12 +94,15 @@ def check_app(app):
         if {p.name for p in base.iterdir()} != names:
             raise SystemExit(f"Unexpected bundle layout: {folder}")
         for p in base.iterdir():
-            if p.is_symlink() or (p.name not in ENGINES + DIRECTORIES + ("licenses",) and not p.is_file()):
+            if p.is_symlink() or (p.name not in ENGINES + DIRECTORIES + ("licenses", "Sparkle.framework") and not p.is_file()):
                 raise SystemExit(f"Unexpected resource: {p.name}")
             if p.is_file():
                 check_paths(p)
+    if not (contents / "Frameworks/Sparkle.framework/Sparkle").is_file():
+        raise SystemExit("Missing Sparkle updater")
     directory = contents / "Resources/licenses"
-    if {p.name for p in directory.iterdir()} != set(LICENSES):
+    verify(directory / "Sparkle.txt", SPARKLE_LICENSE)
+    if {p.name for p in directory.iterdir()} != set(LICENSES) | {"Sparkle.txt"}:
         raise SystemExit("Unexpected license files")
     for name in LICENSES:
         verify(directory / name, digest(BASE / "licenses" / name))

@@ -138,6 +138,9 @@ export fn appSettings():string{
     let system=tr("app.automatic")+" · "+(os("systemLanguage")=="ru"?"Русский":"English");
     let choices=option(system,"auto",mode=="auto")+option("English","en",mode=="en")+option("Русский","ru",mode=="ru");
     let field="<label>"+esc(tr("app.language"))+"<select name='language'>"+choices+"</select></label>";
+    let version="Vela "+esc(os("appVersion"));
+    field+="<article class='updates'><div class='flex'><b>"+version+"</b><span class='spacer'></span>"+button("checkUpdates",tr("updates.check"))+"</div>";
+    field+=toggle(tr("updates.auto"),"autoUpdates",os("autoUpdates")=="1")+"<p>"+esc(tr("updates.explain"))+"</p></article>";
     if os("lastBackup")!=""{field+=button("backup",tr("upgrade.reveal"));}
     return modal(tr("app.title"),tr("app.explain"),field,button("applyLanguage",tr("common.save"),"","primary"));
 }

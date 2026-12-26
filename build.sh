@@ -46,6 +46,11 @@ mkdir -p "$c/MacOS" "$c/Resources" "$c/Frameworks" "$stage/Vela.iconset"
 cp -X Info.plist "$c/"
 tools/engines.sh "$stage"
 tools/runtime.sh "$stage"
+mkdir -p "$stage/generated/licenses"
+tar -xJf packages/Sparkle-2.11.1.tar.xz -C "$stage" ./Sparkle.framework ./LICENSE
+mv "$stage/Sparkle.framework" "$c/Frameworks/"
+mv "$stage/LICENSE" "$stage/generated/licenses/Sparkle.txt"
+codesign --verify --deep --strict "$c/Frameworks/Sparkle.framework"
 xcrun clang -Os -fobjc-arc -framework AppKit tools/icon.m -o "$stage/icon"
 "$stage/icon" "$stage/Vela.iconset"
 iconutil -c icns "$stage/Vela.iconset" -o "$stage/generated/AppIcon.icns"
@@ -53,7 +58,8 @@ python3 -B tools/resources.py "$stage"
 
 xcrun clang -O2 -target arm64-apple-macosx27.0 -dynamiclib -fobjc-arc -fblocks \
     -Wno-incompatible-pointer-types -I"$stage" -framework AppKit -framework UniformTypeIdentifiers \
-    -framework Carbon -framework WebKit -framework ImageIO -install_name @rpath/VelaPlatform.dylib \
+    -framework Carbon -framework WebKit -framework ImageIO -F"$c/Frameworks" -framework Sparkle \
+    -Wl,-rpath,@loader_path -install_name @rpath/VelaPlatform.dylib \
     native/Platform.m -o "$c/Frameworks/VelaPlatform.dylib"
 "$t" build src/main.te "$compiler_mode" --target arm64-apple-macosx27.0 -o "$stage/Vela"
 cp -X "$stage/Vela" "$bin"

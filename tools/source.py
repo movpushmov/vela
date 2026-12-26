@@ -25,19 +25,20 @@ PUBLIC_IMAGES = {
 # Wine installation creates extra files alongside these sources.
 GROUPS = {
     "": ".gitattributes .gitignore README.md README.ru.md CONTRIBUTING.md Info.plist build.sh".split() + list(NOTICES),
+    ".github/workflows": ["release.yml"],
     "docs": ["Guide.ru.md", *(Path(name).name for name in PUBLIC_IMAGES)],
     "src": """actions.te automatic.te base.te catalog.te companions.te compatibility.te
         installer.te launch.te library.te main.te overlay.te programs.te stores.te
         verification.te views.te""".split(),
     "native": """Automatic.inc Charts.inc Companions.inc Extras.inc Files.inc Folder.inc
         Folders.inc Installer.inc Inventory.inc LibraryArt.inc Locale.inc Panels.inc
-        Picker.inc Platform.m PrefixUpgrade.inc Profiles.inc Session.inc Telemetry.inc Verification.inc
+        Picker.inc Platform.m PrefixUpgrade.inc Profiles.inc Session.inc Telemetry.inc Updates.inc Verification.inc
         run.c setup.c""".split(),
     "tests": """InstallerChecks.inc LibraryChecks.inc LocaleChecks.inc PanelChecks.inc
         TraceChecks.inc UpgradeChecks.inc WindowChecks.inc auto.c automatic.py companion.c companions.py
         device.c dialogs.c dialogs.py folders.c folders.py frames.c installer.c lab.py
-        locales.py profiles.py results.py source.py""".split(),
-    "tools": """architectures.py deps.py engines.sh fetch.sh icon.m lab.sh locales.py resources.py runtime.sh
+        locales.py profiles.py releases.py results.py source.py""".split(),
+    "tools": """architectures.py deps.py engines.sh fetch.sh icon.m lab.sh locales.py publish.py releases.py resources.py runtime.sh
         source.py test-folder.sh test-install.sh test-picker.sh test.sh""".split(),
     "assets": STATIC,
     "licenses": LICENSES,

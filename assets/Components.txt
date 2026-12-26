@@ -1,4 +1,4 @@
-Vela 2.8.0 for macOS on Apple silicon
+Vela 2.8.1 for macOS on Apple silicon
 Copyright (c) 2026 movpushmov
 
 LICENSE covers Vela. See THIRD_PARTY.md and licenses/ for component credits.
@@ -11,7 +11,10 @@ See wine/wine.app/Contents/SharedSupport/wine/share/licenses/SOURCES.md
 DXVK-macOS 1.10.3 by Gcenx, based on DXVK by Philip Rebohle and contributors
 DXVK-LICENSE.txt, DXVK-NOTICE.txt and DXVK-Fence.patch accompany the modified D3D11 build.
 
-SteamCMD for Windows by Valve Corporation, proprietary
+Sparkle 2.11.1 by the Sparkle Project. See licenses/Sparkle.txt.
+https://github.com/sparkle-project/Sparkle/releases/tag/2.11.1
+
+SteamCMD for Windows by Valve Corporation, proprietary. Fetched on first use.
 https://developer.valvesoftware.com/wiki/SteamCMD
 
 VelaRun.exe and VelaSetup.exe are built from native/run.c and native/setup.c.

@@ -6,14 +6,19 @@ from pathlib import Path
 import subprocess
 import tarfile
 import tempfile
-import zipfile
 
 BASE = Path(__file__).resolve().parent.parent
 PACKAGES = BASE / "packages"
 TAG = "v1.10.3-20230507-repack"
 DXVK = "https://github.com/Gcenx/DXVK-macOS"
 COMPILER = "teyra-macos-arm64.tar.gz"
+SPARKLE = "Sparkle-2.11.1.tar.xz"
+SPARKLE_LICENSE = "389a4e4e9a32f059775b13a06e25a591445ba229d2838d26dd3e7c0c45127cfe"
 ARCHIVES = {
+    SPARKLE: (
+        f"https://github.com/sparkle-project/Sparkle/releases/download/2.11.1/{SPARKLE}",
+        "d1ab0b72bb04127d1bc3c530a65521a69399149c772d18937e4b5a18a73ade98",
+    ),
     COMPILER: (
         "https://movpushmov.dev/teyra-language/releases/v0.106.0-preview.6/teyra-macos-arm64.tar.gz",
         "f90eac0b681a288b67d45dfb8bf64f2d36046a86627bddcd37a61d31f4b2ae34",
@@ -30,15 +35,14 @@ ARCHIVES = {
         f"{DXVK}/releases/download/{TAG}/dxvk-macOS-async-{TAG}.tar.gz",
         "acd1520ad105d8ef124a09c8e11a259a5dc8bdc565ad18e0e52693f9807b2477",
     ),
-    "steamcmd.zip": (
-        "https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip",
-        "7669b170dee42db8ee2273775ed7dfb2d173bdba1b849f70d2c7b379290bce13",
-    ),
 }
 DLLS = {
     "d3d11.dll": ("OriginalDXVK64.dll", "0ff0b0835dde29556bd01dfce7b1ae348d7f229cb1e1a37cc71ea1a028beeca4"),
     "d3d10core.dll": ("d3d10core.dll", "0fa08bba860c63e3abeeabfc96d0e7aa327411a975f8f23d2dc63594ef5f796e"),
 }
+# Valve's installer is downloaded by Vela on demand. Never put it in the ZIP.
+STEAMCMD_URL = "https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip"
+STEAMCMD_ZIP = "7669b170dee42db8ee2273775ed7dfb2d173bdba1b849f70d2c7b379290bce13"
 STEAMCMD = "fc103a323d70caaac475ae1cfcacfd8eec4c6b1e130005c4793f2013b4b019f8"
 
 
@@ -117,8 +121,6 @@ def unpack_helpers(dest):
             if not entry.isfile():
                 raise SystemExit(f"Expected a regular file: {name}")
             write_checked(dest / target, runtime.extractfile(entry).read(), checksum)
-    with zipfile.ZipFile(fetch("steamcmd.zip", offline=True)) as z:
-        write_checked(dest / "steamcmd.exe", z.read("steamcmd.exe"), STEAMCMD)
 
 
 if __name__ == "__main__":

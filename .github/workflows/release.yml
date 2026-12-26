@@ -1,0 +1,128 @@
+name: Release Vela
+run-name: Vela · ${{ inputs.mode }} · ${{ inputs.version || 'next version' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Test runs all checks without publishing. Publish creates a stable GitHub release."
+        type: choice
+        options: [test, publish]
+        default: test
+        required: true
+      version:
+        description: "Optional stable version, e.g. 2.9.0. Leave blank for the next patch."
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vela-stable-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and verify signed update
+    runs-on: xcode-27
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_INSTALL_UPGRADE: "1"
+    steps:
+      - name: Require the release branch
+        run: |
+          test "$GITHUB_REPOSITORY" = movpushmov/vela
+          test "$GITHUB_REF" = refs/heads/master
+          test "$(uname -m)" = arm64
+          sw_vers
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the source tree and stage the exact release sources
+        id: plan
+        env:
+          VELA_VERSION: ${{ inputs.version }}
+        run: |
+          python3 -B tools/source.py --check --strict --index
+          python3 -B tests/source.py
+          python3 -B tests/releases.py
+          python3 -B tools/releases.py prepare
+          cd build/release/Vela
+          python3 -B tools/source.py --check --strict
+          python3 -B tools/locales.py
+      - name: Install build tools
+        run: brew install meson ninja glslang mingw-w64 openssl@3
+      - name: Build the Apple silicon app and test the interface
+        working-directory: build/release/Vela
+        run: |
+          ./build.sh release
+          ./tools/test.sh --ui
+      - name: Package, extract and launch the self-test
+        env:
+          VELA_VERSION: ${{ steps.plan.outputs.version }}
+        run: python3 -B tools/releases.py package
+      - name: Sign the update and appcast
+        env:
+          VELA_VERSION: ${{ steps.plan.outputs.version }}
+          VELA_SPARKLE_KEY: ${{ secrets.VELA_SPARKLE_KEY }}
+        run: python3 -B tools/releases.py sign
+      - name: Verify both signatures with Vela's public key
+        env:
+          VELA_VERSION: ${{ steps.plan.outputs.version }}
+          VELA_MODE: ${{ inputs.mode }}
+        run: |
+          python3 -B tools/releases.py verify
+          {
+            echo "### Vela $VELA_VERSION · $VELA_MODE"
+            echo
+            echo "Verified the arm64 app, source archive and signed Sparkle feed."
+            if [ "$VELA_MODE" = test ]; then
+              echo "Test only. No artifacts, Git tags or releases were published."
+            fi
+            echo
+            echo '~~~'
+            cat dist/SHA256SUMS
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Hand off verified files to the publishing job
+        if: inputs.mode == 'publish'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vela-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    name: Publish the stable release
+    needs: build
+    if: inputs.mode == 'publish' && github.ref == 'refs/heads/master' && github.repository == 'movpushmov/vela'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VELA_VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vela-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist
+      - name: Verify the downloaded files again
+        run: python3 -B tools/releases.py verify
+      - name: Upload a draft, validate its contents and mark it latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VELA_MODE: ${{ inputs.mode }}
+        run: python3 -B tools/publish.py

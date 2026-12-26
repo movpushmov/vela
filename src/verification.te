@@ -11,7 +11,7 @@ fn verifyAuto():string{
     let screen=decode("{\"width\":3440,\"height\":1440}");
     let g=decode("{\"name\":\"Demo\",\"id\":\"Auto1\",\"profile\":\"Вручную\",\"cap\":90,\"height\":900,\"isolated\":true,\"firstDisplay\":true,\"engine\":\"Mach9 • Metal\",\"meta\":{\"api\":11,\"bits\":64,\"unity\":true}}");
     let b=decode("{\"id\":\"A\",\"path\":\"/example\"}");
-    set(g,"path",os("resources")+"/steamcmd.exe");
+    set(g,"path",os("resources")+"/VelaSetup.exe");
     let before=prefixFor(g,b);let active=chooseAuto(g);let previous=manualDraft(active);
     if !automatic(active) || cap(active)!=0 || prefixFor(active,b)!=before || cap(previous)!=90 || resolution(previous)!=900{return "Automatic profile round trip";}
     if !matchDisplay(active,screen) || matchDisplay(active,decode("{\"width\":0,\"height\":1440}")){return "Desktop validation";}
@@ -40,7 +40,7 @@ fn verifyAuto():string{
 }
 fn verifyCompanions():string{
     let g=decode("{\"id\":\"test\",\"name\":\"Demo\",\"engine\":\"Mach9 • Metal\",\"meta\":{\"api\":9,\"bits\":32}}");
-    set(g,"path",os("resources")+"/steamcmd.exe");
+    set(g,"path",os("resources")+"/VelaSetup.exe");
     let card=decode("{\"path\":\"/example\"}");
     let items:Json[]=[];
     match newCompanion(g,items,str(g,"path")){Ok(x)=>{return "Self attachment";},Err(e)=>{}}
@@ -95,7 +95,7 @@ export fn verify():string {
     let g=decode("{\"id\":\"test\",\"name\":\"Vela\",\"profile\":\"Авто\",\"engine\":\"Wine Staging\",\"cap\":60,\"height\":900,\"meta\":{\"api\":11,\"bits\":64,\"unity\":true}}");
     let b=decode("{\"path\":\"/nonexistent\"}");
     if cap(g)!=0 || resolution(g)!=0 || backend(g,b)!="DXVK" {return "auto defaults";}
-    set(g,"path",os("resources")+"/steamcmd.exe");
+    set(g,"path",os("resources")+"/VelaSetup.exe");
     set(g,"profile","Вручную");
     if cap(g)!=60 || resolution(g)!=900{return "legacy manual";}
     put(g,"fpsLimit",integer(0));

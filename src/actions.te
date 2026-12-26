@@ -182,9 +182,13 @@ fn handle(e:&Json){
     if k=="files"{queue(val(e,"paths"));return;}
     if k=="close"{close();return;}
     if k=="preferences"{if !sheet{show(appSettings());}return;}
+    if k=="checkUpdates"{os("checkUpdates");return;}
     if k=="backup"{let path=os("lastBackup");if path!=""{os("reveal",path);}return;}
     if k=="applyLanguage"{
-        if os("setLanguage",str(d,"language"))=="1"{changed();}
+        if os("setLanguage",str(d,"language"))=="1"{
+            if d.has("autoUpdates"){os("setUpdates",yes(d,"autoUpdates")?"1":"0");}
+            changed();
+        }
         else{notice(tr("app.failed"));}
         return;
     }

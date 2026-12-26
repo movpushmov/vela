@@ -169,6 +169,7 @@ static void opened(NSArray<NSURL*> *urls){
 static void closeHUD(void);
 static void disconnectStoreViewers(void);
 static BOOL hasTasks(void);
+#include "Updates.inc"
 @interface VelaHost:NSObject<NSApplicationDelegate,WKScriptMessageHandler,WKURLSchemeHandler,WKNavigationDelegate>
 -(void)installMenu;
 @end
@@ -251,6 +252,7 @@ static BOOL viewTests(void){return [NSProcessInfo.processInfo.arguments contains
 -(void)installMenu{
     NSMenu *main=[NSMenu new],*a=menu(main,@"Vela"),*g=menu(main,L(@"menu.programs")),*edit=menu(main,L(@"menu.edit"));
     [a addItemWithTitle:L(@"menu.about") action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
+    action(a,L(@"updates.check"),@"checkUpdates",@"");
     action(a,L(@"app.menu"),@"preferences",@",");
     action(a,L(@"menu.advanced"),@"settings",@"");action(a,L(@"menu.associate"),@"association",@"");
     [a addItemWithTitle:L(@"menu.hide") action:@selector(hide:) keyEquivalent:@"h"];
@@ -273,6 +275,7 @@ static BOOL viewTests(void){return [NSProcessInfo.processInfo.arguments contains
     if(viewTests()){checkViews();return;}
 #endif
     [self installMenu];
+    startUpdates();
     window=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,1140,760) styleMask:NSWindowStyleMaskFullSizeContentView|NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
     window.title=@"Vela";window.titleVisibility=NSWindowTitleHidden;window.titlebarAppearsTransparent=YES;
     window.titlebarSeparatorStyle=NSTitlebarSeparatorStyleNone;window.backgroundColor=[NSColor colorWithSRGBRed:17./255 green:18./255 blue:21./255 alpha:1];
@@ -305,6 +308,10 @@ static Str runOp(Str op,Str a,Str b){
     OP("language")return languageData()[@"lang"];
     OP("systemLanguage")return systemLanguage();
     OP("languageMode")return languageMode();
+    OP("appVersion")return appVersion();
+    OP("autoUpdates")return automaticChecks()?@"1":@"0";
+    OP("setUpdates"){setAutomaticChecks([a isEqual:@"1"]);return @"";}
+    OP("checkUpdates"){dispatch_async(dispatch_get_main_queue(),^{checkUpdates();});return @"";}
     OP("lastBackup"){
         Str path=[NSUserDefaults.standardUserDefaults stringForKey:@"VelaLastBackup"];
         return path.isAbsolutePath&&dir(path)?path:@"";

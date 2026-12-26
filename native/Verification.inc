@@ -15,7 +15,19 @@ static Str verifyPlatform(void){
        ![[NSSet setWithArray:en.allKeys] isEqual:[NSSet setWithArray:ru.allKeys]])return @"Language catalogs";
     for(Str name in @[@"wine/bin/wine",@"wine/bin/wineserver",@"VelaRun.exe",@"VelaSetup.exe",@"window.html",@"report.html"])
         if(!has(join(res(),name)))return [@"Missing " stringByAppendingString:name];
-    if(![sha(limited(join(res(),@"steamcmd.exe"),3000000))isEqual:VELA_STEAMCMD_SHA256])return @"SteamCMD";
+    if(has(join(res(),@"steamcmd.exe"))||VELA_STEAMCMD_ZIP_SHA256.length!=64||VELA_STEAMCMD_SHA256.length!=64)return @"SteamCMD packaging";
+    if(!checkUpdateConfiguration())return @"Update configuration";
+    NSURL *candidate=[NSURL URLWithString:@"https://github.com/movpushmov/vela/releases/download/v2.8.1/Vela-2.8.1-macOS-arm64.zip"];
+    if(!validRelease(@"2.8.1",@"208.1",candidate)||validRelease(@"2.8.1",@"99",candidate)||
+       validRelease(@"2.8.1-beta",@"208.1",candidate)||validRelease(@"2.8.1",@"208.1",[NSURL URLWithString:@"https://example.invalid/other.zip"]))
+        return @"Update asset policy";
+#ifdef VELA_TEST
+    if([NSProcessInfo.processInfo.arguments containsObject:@"--check-valve"]){
+        NSData *cmd=steamBootstrapAt(join(home(),@"steamcmd.zip"));
+        if(!cmd.length||steamBootstrapAt(join(res(),@"window.html")))return @"Valve download check";
+        puts("Verified Valve ZIP and bootstrap checksums without launching the client");
+    }
+#endif
     NSArray *args=@[@"msiexec",@"/i",@"Z:\\Games\\Setup 1.msi",@"INSTALLDIR=Z:\\Games\\Тест 1"];
     if(![panelArgs(@{@"args":args,@"kind":@"installer",@"nativePanels":@YES})
           isEqual:@[join(res(),@"VelaSetup.exe"),@"panels",@"msi",args[1],args[2],args[3]]])return @"MSI panel launcher";

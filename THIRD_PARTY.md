@@ -1,6 +1,6 @@
 # Third-party software
 
-Vela's [MIT license](LICENSE) covers the original launcher code, user interface, helpers and artwork by movpushmov. Third-party software keeps its own authorship and license. The Vela source archive contains the launcher, its build recipes, a DXVK patch and notices. The builds of Wine, SteamCMD and the compiler are fetched separately.
+Vela's [MIT license](LICENSE) covers the original launcher code, user interface, helpers and artwork by movpushmov. Third-party software keeps its own authorship and license. The Vela source archive contains the launcher, its build recipes, a DXVK patch and notices. The build fetches Wine, Sparkle and the compiler separately. Vela downloads SteamCMD from Valve only when requested.
 
 ## Components used by a local build
 
@@ -15,6 +15,7 @@ Vela's [MIT license](LICENSE) covers the original launcher code, user interface,
 | [vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton) | vkd3d-proton contributors. Direct3D 12 support in Mach9 | [Upstream license](https://github.com/HansKristian-Work/vkd3d-proton/blob/master/LICENSE) and the notices in `share/licenses/vkd3d-proton` |
 | [Mesa](https://mesa3d.org/) | The Mesa project and driver contributors. Vulkan support in Mach9 | [Mesa licensing](https://docs.mesa3d.org/license.html) and the component notices in `share/licenses/mesa` |
 | [DXVK](https://github.com/doitsujin/dxvk) and [DXVK-macOS](https://github.com/Gcenx/DXVK-macOS/releases/tag/v1.10.3-20230507-repack) | Philip Rebohle, Joshua Ashton, Gcenx and contributors | zlib/libpng. See the DXVK section below. |
+| [Sparkle 2.11.1](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.1) | The Sparkle Project and contributors. macOS updater and appcast generator | [License and third-party notices](https://github.com/sparkle-project/Sparkle/blob/2.11.1/LICENSE), included in the app as `Contents/Resources/licenses/Sparkle.txt`. |
 | [SteamCMD](https://developer.valvesoftware.com/wiki/SteamCMD) | Valve Corporation. Windows bootstrap from [Valve's CDN](https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip) | Proprietary Valve software. [Steam terms](https://store.steampowered.com/subscriber_agreement/). No redistribution rights are granted by Vela. |
 
 ### DXVK changes
@@ -31,4 +32,4 @@ Steam, Epic Games, GOG and the App Store belong to their respective owners. Vela
 
 ### Distribution scope
 
-A local build contains downloaded runtime components, including Valve's bootstrap. Before distributing any app bundle separately, review the exact versions and redistribution terms, retain their notices, arrange corresponding sources where required, and resolve permissions for proprietary components. The source packaging command produces only the public Vela sources.
+The app includes Mach9, Sparkle and the DXVK components described above. Valve's bootstrap is excluded from the app and release archives. Before distributing any app bundle separately, review the exact versions and redistribution terms, retain their notices, arrange corresponding sources where required, and resolve permissions for proprietary components. The source packaging command produces only the public Vela sources.

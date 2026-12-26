@@ -6,7 +6,9 @@ static void localeStep(int index){
         (@"const box=find('select[name=language]');ok(box.value===initial);"
          "ok(box.options[1].text==='English'&&box.options[2].text==='Русский');"
          "ok(box.options[0].text.includes(system==='ru'?'Русский':'English'));"
-         "box.value=mode;click('[data-act=applyLanguage]')"),
+         "ok(find('article.updates b').textContent.startsWith('Vela '));ok(find('[name=autoUpdates]').checked);"
+         "ok(find('[data-act=checkUpdates]').textContent===(start==='ru'?'Проверить обновления…':'Check for Updates…'));"
+         "find('[name=autoUpdates]').click();click('[data-act=checkUpdates]');box.value=mode;click('[data-act=applyLanguage]')"),
         (@"ok(!find('.modal')&&document.documentElement.lang===target);"
          "ok(find('.play').textContent===(ru?'Играть':'Play'));ok(find('.tile b').textContent===name);"
          "ok(find('#find').placeholder===(ru?'Поиск игр':'Search games'));"
@@ -37,7 +39,9 @@ static void localeStep(int index){
     Dict env=NSProcessInfo.processInfo.environment;
     if(index>=steps.count){
         if(![languageMode() isEqual:env[@"TEST_MODE"]]||![languageData()[@"lang"] isEqual:env[@"TEST_TARGET"]])exit(67);
+        if(automaticChecks()||manualChecks!=1)exit(71);
         NSMenu *appMenu=NSApp.mainMenu.itemArray.firstObject.submenu;
+        if(![[appMenu itemWithTitle:L(@"updates.check")].representedObject isEqual:@"checkUpdates"])exit(72);
         NSMenuItem *item=[appMenu itemWithTitle:L(@"app.menu")];
         if(![item.keyEquivalent isEqual:@","]||![item.representedObject isEqual:@"preferences"])exit(68);
         testTracePipeline();

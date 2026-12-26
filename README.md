@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="Info.plist"><img src="https://img.shields.io/badge/source-2.8.0-f58250" alt="Vela 2.8.0"></a>
+  <a href="Info.plist"><img src="https://img.shields.io/badge/source-2.8.1-f58250" alt="Vela 2.8.1"></a>
   <img src="https://img.shields.io/badge/macOS-27%2B-f58250" alt="macOS 27+">
   <a href="src"><img src="https://img.shields.io/badge/Teyra-arm64-f58250" alt="Teyra · arm64"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-f58250" alt="MIT"></a>
@@ -71,8 +71,10 @@ spiked and how long the pauses lasted. Available measurements depend on the grap
 
 Use a Mac with Apple silicon running **macOS 27 or later**, as required by
 [Mach9 0.8.1](https://github.com/athei/mach9/releases/tag/v0.8.1).
-This repository ships source. [Build Vela](#building) once to get `build/Vela.app`
-with its Windows runtime included.
+Download the **macOS arm64 ZIP** from [Releases](https://github.com/movpushmov/vela/releases),
+extract **Vela.app** and move it to **Applications**. If a release is not available yet,
+[build Vela](#building) from source. The Windows runtime is included.
+The app is ad hoc signed without Apple notarization. macOS may warn on first launch.
 
 1. Open **Vela** and choose **Add game**, or drag an installed `.exe` into the window.
 2. For a setup program, use the **box** beside **Add game** and select the EXE or MSI.
@@ -109,6 +111,11 @@ The gear beside the Vela logo opens **Settings**. **System Default** uses the fi
 supported language in the macOS list on each launch. English is the fallback.
 Select **English** or **Русский** and save to switch the interface immediately.
 Games keep their own language settings.
+
+**Updates.** Choose **Vela → Check for Updates…** or use the gear beside the logo.
+You can turn off the daily check in Settings. Vela uses the latest stable GitHub
+release and checks both the feed and the app archive with Sparkle. Close Windows
+programs before confirming installation. Versions through 2.8.0 need one manual upgrade.
 
 **Configure** applies to the selected program. Set arguments, environment, graphics,
 frame cap and native dialogs there. Automatic graphics selection considers the program
@@ -165,7 +172,7 @@ python3 -B tools/source.py --check
 open build/Vela.app
 ~~~
 
-The first build downloads about **149 MiB** of [pinned dependencies](tools/deps.py).
+The first build downloads about **164 MiB** of [pinned dependencies](tools/deps.py).
 Allow several GiB of free space. The build verifies SHA-256 digests, checks Mach9’s
 signature, compiles the launcher and Windows helpers, builds the modified DXVK DLL
 and signs the app locally. It checks the macOS binaries for arm64 support.
@@ -206,12 +213,15 @@ shasum -a 256 build/Vela-source.zip
 ~~~
 
 The archive includes only [listed files](tools/source.py). It excludes compiled
-runtimes, downloaded packages, store data and local settings. A locally signed build
-is for testing. Review the [distribution notes](THIRD_PARTY.md#distribution-scope)
-before sharing an app bundle.
+runtimes, downloaded packages, store data and local settings. Review the
+[distribution notes](THIRD_PARTY.md#distribution-scope) before sharing an app bundle.
+
+Maintainers can run [Release Vela](https://github.com/movpushmov/vela/actions/workflows/release.yml)
+on demand. The default `test` mode builds, signs and verifies the update without
+publishing. Choose `publish` to release it. See the [release guide](CONTRIBUTING.md#publishing).
 
 ## License and credits
 
 Vela is by **movpushmov** and released under the [MIT License](LICENSE).
-Mach9, Wine, FEX, DXMT, DXVK, SteamCMD and other components retain their own
+Mach9, Wine, FEX, DXMT, DXVK, Sparkle, SteamCMD and other components retain their own
 licenses. See [third-party credits](THIRD_PARTY.md) for authors, sources and terms.

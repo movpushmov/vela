@@ -2,7 +2,7 @@ import {Json,integer} from "std/json";
 import {clone} from "std/memory";
 import {startsWith,endsWith,includes,trim,split,toString} from "std/text";
 import {tr,os,encode,decode,entries,value,str,yes,num,val,el,field,put,set,enabled,esc,token,file,lower,exists} from "./base";
-import {root,metal,basic,command,available,metalRoute,prefixFor,steam,epic,appid,store,lobby,activePath,copyActive,cap} from "./launch";
+import {root,metal,basic,command,available,metalRoute,prefixFor,steam,epic,appid,store,lobby,activePath,copyActive,cap,frameCandidate} from "./launch";
 import {refreshBottles,refreshExternal,manualCards,enableAutomatic,activateGame,attachGame,sortGames,persist,all,byPath,bottle,environments,getGame,current,select,update,replaceGame,add,addBottle,notice,message,running,autoSync,setSync,setLive,forget,syncRequest,syncResult} from "./library";
 import {button,modal,input,toggle,shell,modePicker,settings,performance,appSettings,labEligible,labDetails} from "./views";
 import {submit,play,storePanel,installPanel,commandPanel,useCMD,clientAction,cancelInvite,invitation,joinLobby,waitInvite} from "./stores";
@@ -82,6 +82,7 @@ fn saveOptions(g:&Json,data:&Json,reset:bool):bool{
         set(d,"extras","");put(d,"height",integer(0));put(d,"cap",integer(0));put(d,"fpsLimit",integer(0));
         enabled(d,"fullscreen",false);enabled(d,"measure",gaming(g));enabled(d,"nativePanels",true);enabled(d,"dxvkFenceFix",true);
         enabled(d,"nativeHud",false);put(d,"cpuLimit",integer(-1));
+        if textureLab() && d.has("renderScale"){put(d,"renderScale",integer(100));}
     }else{
         if trim(str(data,"name"))==""{notice(tr("profile.missingName"));return false;}
         if yes(data,"automatic"){
@@ -242,7 +243,14 @@ fn handle(e:&Json){
     if k=="startCMD"{if useCMD(str(d,"user"),v,b){close();notice(tr("stores.cmdLaunched"));}return;}
     if id==""{return;}
     if startsWith(k,"companion"){companionAction(g,k,v,d);return;}
-    if k=="labDetails" && recommendation(g).has("confidence"){show(labDetails(g));return;}
+    if k=="labDetails" && (recommendation(g).has("confidence") || frameCandidate(g,b)){show(labDetails(g));return;}
+    if k=="frameSelect" && frameCandidate(g,b) && os("spatialAvailable")=="1"{
+        if v!="100" && v!="85" && v!="75" && v!="50"{return;}
+        let next=clone(g);put(next,"renderScale",integer(parseInt(v)));
+        replaceGame(next);
+        if !persist(){replaceGame(g);paint();toast(message());return;}
+        paint();show(labDetails(getGame(id)));return;
+    }
     if k=="textureSelect" && labEligible(g) && (v=="1" || v=="0"){
         if os("textureSet",id,v)!="1"{notice(tr("texture.environment"));return;}
         paint();show(labDetails(g));return;

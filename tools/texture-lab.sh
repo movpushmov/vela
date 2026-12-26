@@ -19,7 +19,7 @@ codesign -dv --verbose=2 "$base/Contents/Resources/wine/wine.app" 2>&1 | grep -F
 [[ "$(shasum -a 256 "$archive" | cut -d' ' -f1)" == 2fba6cc8849ae568341da6a8887352857026cd0608b3468d78cf1e8b51d196f5 ]]
 # Compile into scratch space, then publish only the signed application.
 stage=$(mktemp -d "$destination:h/.vela-textures.XXXXXXXX")
-app="$stage/Vela Texture Lab.app"
+app="$stage/Vela MetalFX.app"
 c="$app/Contents"
 r="$c/Resources"
 l="$r/TextureLayer"
@@ -35,8 +35,8 @@ sys.path.insert(0, "tools")
 from resources import bundle, header
 base,stage,app = map(Path,sys.argv[1:])
 data=plistlib.loads(Path("Info.plist").read_bytes())
-data.update(CFBundleName="Vela Texture Lab", CFBundleDisplayName="Vela Texture Lab",
-            CFBundleIdentifier="local.vela.texturelab", SUEnableAutomaticChecks=False)
+data.update(CFBundleName="Vela MetalFX", CFBundleDisplayName="Vela MetalFX",
+            CFBundleIdentifier="local.vela.metalfx", SUEnableAutomaticChecks=False)
 for key in ("NSServices","CFBundleDocumentTypes","CFBundleURLTypes","UTImportedTypeDeclarations","UTExportedTypeDeclarations"):
     data.pop(key,None)
 (app/"Contents/Info.plist").write_bytes(plistlib.dumps(data))
@@ -51,7 +51,7 @@ codesign --force --sign - --timestamp=none "$l/aarch64-unix/mtld3d.so"
 xcrun clang -O2 -target arm64-apple-macosx27.0 -dynamiclib -fobjc-arc -fblocks \
     -Wno-incompatible-pointer-types -I"$stage" -DVELA_TEXTURE_LAB=1 -framework AppKit \
     -framework UniformTypeIdentifiers -framework Carbon -framework WebKit -framework ImageIO \
-    -framework VideoToolbox -F"$c/Frameworks" -framework Sparkle -Wl,-rpath,@loader_path \
+    -framework VideoToolbox -framework Metal -framework MetalFX -F"$c/Frameworks" -framework Sparkle -Wl,-rpath,@loader_path \
     -install_name @rpath/VelaPlatform.dylib native/Platform.m -o "$c/Frameworks/VelaPlatform.dylib"
 python3 -B tools/link.py "$t" "$c/MacOS/Vela"
 python3 -B - "$c" <<'PY'

@@ -1,4 +1,4 @@
-"""Verify an isolated Texture Lab host without running any Windows software."""
+"""Verify an isolated Vela MetalFX host without running any Windows software."""
 from pathlib import Path
 import json
 import plistlib
@@ -7,11 +7,11 @@ import subprocess
 import sys
 import tempfile
 
-if len(sys.argv) not in (2, 3) or sys.argv[2:] not in ([], ["--require-model"]):
-    raise SystemExit("Usage: python3 tests/texture_profiles.py App.app [--require-model]")
+if len(sys.argv)<2 or set(sys.argv[2:]) - {"--require-model", "--require-spatial"}:
+    raise SystemExit("Usage: python3 tests/texture_profiles.py App.app [--require-model] [--require-spatial]")
 source = Path(sys.argv[1]).resolve(strict=True)
 info = plistlib.loads((source / "Contents/Info.plist").read_bytes())
-assert info["CFBundleIdentifier"] == "local.vela.texturelab"
+assert info["CFBundleIdentifier"] == "local.vela.metalfx"
 assert info.get("SUEnableAutomaticChecks") is False
 assert not set(info).intersection({"CFBundleDocumentTypes", "CFBundleURLTypes", "NSServices"})
 with tempfile.TemporaryDirectory() as folder:
@@ -62,6 +62,37 @@ with tempfile.TemporaryDirectory() as folder:
     else:
         ordinary(spec)
     assert not (root / "TextureLab").exists() and not (root / "Bottles").exists()
+    assert "MTLD3D_CONFIG" not in spec["env"]
+    def config(**changes):
+        state["games"] = [dict(card, **changes)]
+        return audit()["env"].get("MTLD3D_CONFIG")
+    def scale(pct):
+        return f"render.scale=0.{pct};render.lodBias=true"
+    spatial = config(renderScale=75) is not None
+    if "--require-spatial" in sys.argv:
+        assert spatial, "MetalFX Spatial unavailable"
+    for pct in (100, 0, -50, 49, 90, 125, None, True, "75;present.maxFps=10"):
+        assert config(renderScale=pct) is None
+    for pct in (85, 75, 50):
+        assert config(renderScale=pct) == (scale(pct) if spatial else None)
+        capped = config(renderScale=pct, profile="Вручную", fpsLimit=90, autoSetup=False)
+        assert capped == "present.maxFps=90" + (";" + scale(pct) if spatial else "")
+    assert config(renderScale=100, profile="Вручную", fpsLimit=90) == "present.maxFps=90"
+    for invalid in (dict(engine="Wine Staging"), dict(renderer="OpenGL"),
+                    dict(meta=dict(bits=32, api=11)),dict(meta=dict(bits=64,api=9)),
+                    dict(meta=dict(bits=32,api=9,installer=True))):
+        assert config(renderScale=85, **invalid) is None
+    # A local D3D9 game without a database entry can request scaling
+    # without inheriting the optional texture driver or a game profile.
+    for name, allowed in (("fixture.exe", True), ("steam.exe", False),
+                          ("EpicGamesLauncher.exe", False), ("setup.exe", False)):
+        candidate = games / name
+        shutil.copyfile(helper, candidate)
+        state["games"] = [dict(card, path=str(candidate), renderScale=75, meta=dict(bits=32, api=9))]
+        ordinary_plan = audit()
+        ordinary(ordinary_plan)
+        assert ordinary_plan["env"].get("MTLD3D_CONFIG") == (scale(75) if spatial and allowed else None)
+    state["games"] = [card]
     for prop in (dict(engine="Wine Staging"), dict(isolated=True),
                  dict(renderer="OpenGL"), dict(meta=dict(bits=64, api=9)),
                  dict(meta=dict(bits=32, api=11))):
@@ -79,9 +110,10 @@ with tempfile.TemporaryDirectory() as folder:
         ordinary(audit())
     for aid, matched in [("10150", True), ("10180", False), ("123", False)]:
         ref = dict(source="Steam", appID=aid, available=True)
-        state["games"] = [dict(card, store=ref)]
+        state["games"] = [dict(card, store=ref, renderScale=75)]
         plan = audit()
         ordinary(plan)
+        assert "MTLD3D_CONFIG" not in plan["env"]
         assert (plan["backend"] == "mtld3d") == matched
         assert plan["args"][-2:] == ["-applaunch", aid]
         assert "profilePrefix" not in plan and "WINENCPU" not in plan["env"]

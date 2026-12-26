@@ -2,7 +2,7 @@ import {Json} from "std/json";
 import {toString,graphemeSlice,endsWith,startsWith} from "std/text";
 import {tr,os,encode,decode,str,val,num,yes,esc,file,lower,token,digits,exists} from "./base";
 import {all,current,getGame,environments,bottle,running,inGame,pending,liveSteam,sortOrder,manualCards} from "./library";
-import {prefixFor,nativePanels,backend,available,origin,store,withClient,cap,appid,copyActive,activePath,metalRoute,resolution} from "./launch";
+import {prefixFor,nativePanels,backend,available,origin,store,withClient,cap,appid,copyActive,activePath,metalRoute,resolution,frameCandidate,frameScale} from "./launch";
 import {modes} from "./programs";
 import {processorLimit,paired,rule,graphicsAPI,profileError,textureLab,textureCandidate,recommendation} from "./compatibility";
 import {automatic,gaming,manualDraft,matchDisplay} from "./automatic";
@@ -97,10 +97,15 @@ fn detail(g:&Json):string {
     if g.items("companions").length>0{links+=tool("companions","puzzlepiece.extension",tr("tool.title"),tr("tool.tab"),"link");}
     links+=tool("settings","slider.horizontal.3",tr("settings.advanced"),tr("common.configure"),"link");
     let badge="";
-    if recommendation(g).has("confidence"){
+    let spatial=frameCandidate(g,bottle(str(g,"bottleID")));
+    if recommendation(g).has("confidence") || spatial{
         let text=tr("compatibility.title");
         if labEligible(g){text=os("textureMode",id)=="1"?tr("texture.active"):tr("texture.off");}
-        badge=tool("labDetails","square.3.layers.3d",tr("compatibility.title"),text,"labBadge");
+        if spatial && os("spatialAvailable")=="1"{
+            text=frameScale(g)==100?tr("frame.title"):"MetalFX · "+toString(frameScale(g))+"%";
+            if labEligible(g) && os("textureMode",id)=="1" && os("textureReady")=="1"{text+=" · "+tr("texture.active");}
+        }
+        badge=tool("labDetails","square.3.layers.3d",spatial?tr("frame.title"):tr("compatibility.title"),text,"labBadge");
     }
     let title="<div class='intro'>"+badge+"<h1>"+esc(str(g,"name"))+"</h1><div class='actions'>"+play+"<div class='controls'>"+links+"</div></div></div>";
     let data=" data-fav='"+(fav?"1":"0")+"' data-id='"+esc(id)+"' data-viewer='"+esc(os("viewer"))+"' data-ready='"+(start?"1":"0")+"' data-store='"+esc(store(g))+"'";
@@ -145,7 +150,7 @@ export fn appSettings():string{
     let choices=option(system,"auto",mode=="auto")+option("English","en",mode=="en")+option("Русский","ru",mode=="ru");
     let field="<label>"+esc(tr("app.language"))+"<select name='language'>"+choices+"</select></label>";
     let version="Vela "+esc(os("appVersion"));
-    if textureLab(){field+="<p>Vela Texture Lab · "+version+"</p>";}else{
+    if textureLab(){field+="<p>Vela MetalFX · "+version+"</p>";}else{
     field+="<article class='updates'><div class='flex'><b>"+version+"</b><span class='spacer'></span>"+button("checkUpdates",tr("updates.check"))+"</div>";
     field+=toggle(tr("updates.auto"),"autoUpdates",os("autoUpdates")=="1")+"<p>"+esc(tr("updates.explain"))+"</p></article>";
     }
@@ -160,22 +165,28 @@ export fn labDetails(g:&Json):string{
     let id=str(g,"id");let on=os("textureMode",id)=="1";
     let evidence=state=="tested"?tr("compatibility.tested"):state=="upstream"?tr("compatibility.upstream"):tr("compatibility.suggested");
     let desc=str(val(r,"description"),os("language"));
-    let body="<div class='labNote'><b>"+esc(evidence)+"</b><p>"+esc(desc)+"</p></div>";
-    let action="";
+    let spatial=frameCandidate(g,bottle(str(g,"bottleID")));
+    let body="";let action="";
+    if spatial{body+=framePicker(g);}
     if labEligible(g){
         if os("textureReady")=="1"{
             let stats=decode(os("textureStats",id));
-            body+="<div class='labMode'>"+button("textureSelect",tr("texture.original"),"0",on?"":"picked")+button("textureSelect",tr("texture.hd"),"1",on?"picked":"")+"</div>";
-            body+="<p>"+esc(tr("texture.hint"))+"</p>";
-            if stats.has("frames"){
-                body+="<div class='labRow'><b>"+esc(running(id)?tr("texture.session"):tr("texture.previous"))+"</b><small>"+toString(num(stats,"width"))+" × "+toString(num(stats,"height"))+"</small></div>";
-                body+="<div class='labStats'><span><strong>"+toString(num(stats,"generated"))+"</strong>"+esc(tr("texture.generated"))+"</span><span><strong>"+toString(num(stats,"cached"))+"</strong>"+esc(tr("texture.cached"))+"</span><span><strong>"+toString(num(stats,"active"))+"</strong>"+esc(tr("texture.drawn"))+"</span></div>";
+            body+="<div class='frameGroup'><div class='labRow'><b>"+esc(tr("frame.textures"))+"</b><small>⌃⇧6</small></div>";
+            body+="<div class='labMode textureChoices'>"+button("textureSelect",tr("texture.original"),"0",on?"":"picked")+button("textureSelect",tr("texture.hd"),"1",on?"picked":"")+"</div>";
+            body+="<p>"+esc(tr("texture.hint"))+"</p></div>";
+            if num(stats,"frames")>0{
+                body+="<div class='frameGroup sessionInfo'><div class='labRow'><b>"+esc(running(id)?tr("texture.session"):tr("texture.previous"))+"</b></div>"+frameReport(stats);
+                if num(stats,"generated")>0 || num(stats,"cached")>0 || num(stats,"active")>0{
+                    body+="<div class='labStats'><span><strong>"+toString(num(stats,"generated"))+"</strong>"+esc(tr("texture.generated"))+"</span><span><strong>"+toString(num(stats,"cached"))+"</strong>"+esc(tr("texture.cached"))+"</span><span><strong>"+toString(num(stats,"active"))+"</strong>"+esc(tr("texture.drawn"))+"</span></div>";
+                }
                 if num(stats,"errors")>0{body+="<p>"+esc(tr("texture.failed"))+"</p>";}
-                action=button("labDetails",tr("texture.refresh"));
+                body+="</div>";
             }
+            if running(id){action=button("labDetails",tr("texture.refresh"));}
         }else{body+="<p>"+esc(tr("texture.unavailable"))+"</p>";}
     }
-    return modal(tr("compatibility.title"),str(g,"name")+" · Vela Texture Lab",body,action);
+    if state!=""{body+="<div class='labNote'><b>"+esc(evidence)+"</b><p>"+esc(desc)+"</p></div>";}
+    return modal(spatial?tr("frame.title"):tr("compatibility.title"),str(g,"name")+" · Vela MetalFX",body,action);
 }
 export fn pick(label:&string,k:&string,t:&string,list:&string[]):string {
     let opts="";
@@ -344,4 +355,30 @@ export fn settings(card:&Json,initial:string="launch"):string {
     let tabs=("<div class='preferenceTabs' role='group' aria-label='"+tr("settings.section")+"'>")+pageButton("launch",tr("field.launch"),initial)+pageButton("companions",tr("tool.tab"),initial)+pageButton("details",tr("settings.details"),initial)+pageButton("wine",tr("environment.title"),initial)+"</div>";
     let pages=pageContent("launch",body,initial)+pageContent("companions",companionPage(card),initial)+pageContent("details",details(card),initial)+pageContent("wine",wineOptions(),initial);
     return modal(tr("settings.advanced"),str(g,"name"),tabs+pages,button("reset",tr("common.default"))+button("save",tr("common.save"),"","primary"));
+}
+
+fn scaleChoice(n:int,caption:&string,scale:int):string{
+    let text=toString(n);
+    return "<button type='button' data-act='frameSelect' data-v='"+text+"' class='"+(scale==n?"picked":"")+"' aria-pressed='"+(scale==n?"true":"false")+"'><span>"+esc(caption)+"</span><small>"+text+"%</small></button>";
+}
+fn framePicker(g:&Json):string{
+    if os("spatialAvailable")!="1"{return "<p>"+esc(tr("frame.unsupported"))+"</p>";}
+    let scale=frameScale(g);
+    let choices=scaleChoice(100,tr("frame.original"),scale)+scaleChoice(85,tr("frame.quality"),scale)+scaleChoice(75,tr("frame.balance"),scale)+scaleChoice(50,tr("frame.fast"),scale);
+    let note=scale==100?tr("frame.nativeHint"):tr("frame.scaledHint");
+    let change=running(str(g,"id"))?tr("frame.restart"):tr("frame.next");
+    return "<div class='frameGroup'><div class='labRow'><b>"+esc(tr("frame.scale"))+"</b><small>"+esc(change)+"</small></div><div role='group' aria-label='"+esc(tr("frame.scale"))+"' class='labMode fxMode'>"+choices+"</div><p>"+esc(note)+"</p></div>";
+}
+fn frameReport(stats:&Json):string{
+    if num(stats,"version")!=2 || num(stats,"frames")<1{return "";}
+    let w=num(stats,"width");let h=num(stats,"height");let x=num(stats,"outputWidth");let y=num(stats,"outputHeight");
+    if w<1 || h<1 || x<1 || y<1{return "";}
+    let route=str(stats,"route");let label=tr("frame.failed");
+    if route=="native"{label=tr("frame.unscaled");}
+    if route=="metalfx" && num(stats,"metalFXFrames")>0{label="MetalFX Spatial";}
+    if route=="filter"{label=tr("frame.filtered");}
+    if route=="settling"{label=tr("frame.wait");}
+    let dims=toString(w)+" × "+toString(h);
+    if w!=x || h!=y{dims+=" → "+toString(x)+" × "+toString(y);}
+    return "<div class='labRow framePath'><span>"+esc(label)+"</span><strong>"+dims+"</strong></div>";
 }

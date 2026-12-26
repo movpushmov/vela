@@ -2,6 +2,17 @@
 // stay intact. Only a dedicated environment in Test Data can use the layer.
 #ifdef VELA_TEXTURE_LAB
 #import <VideoToolbox/VideoToolbox.h>
+#import <Metal/Metal.h>
+#import <MetalFX/MetalFX.h>
+static BOOL spatialAvailable(void) {
+    static dispatch_once_t once;
+    static BOOL supported;
+    dispatch_once(&once,^{
+        id<MTLDevice> device=MTLCreateSystemDefaultDevice();
+        supported=device && [MTLFXSpatialScalerDescriptor supportsDevice:device];
+    });
+    return supported;
+}
 static Str textureFolder(Str key) {
     if (!safeToken(key)) return nil;
     Str folder=join(join(appdir(),@"TextureLab"),key);
@@ -23,9 +34,17 @@ static BOOL setTextureMode(Str key,BOOL on) {
     Str folder=textureFolder(key);
     return folder && mkdirp(folder) && [bytes(on?@"1":@"0") writeToFile:join(folder,@"mode") atomically:YES];
 }
-static Str textureStats(Str key) {
+static Str textureStats(Str key,NSDate *started) {
     Str folder=textureFolder(key);
-    return folder?utf(limited(join(folder,@"stats.json"),8192)):@"";
+    if (!folder) return @"";
+    Str path=join(folder,@"stats.json");
+    if (started) {
+        NSDate *updated=[FM() attributesOfItemAtPath:path error:nil].fileModificationDate;
+        // Leave the previous sample on disk. A new session must show its
+        // own geometry, even if the first drawable has not arrived yet.
+        if (!updated || [updated compare:started]==NSOrderedAscending) return @"";
+    }
+    return utf(limited(path,8192));
 }
 static Str prepareTextureLayer(Dict plan) {
     Str exe=string(plan[@"exe"]), prefix=string(plan[@"prefix"]), key=string(plan[@"id"]);

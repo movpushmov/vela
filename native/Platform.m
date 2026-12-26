@@ -390,10 +390,11 @@ static Str runOp(Str op,Str a,Str b){
     OP("recommendations")return encode(recommendations());
 #ifdef VELA_TEXTURE_LAB
     OP("textureLab")return @"1";
+    OP("spatialAvailable")return spatialAvailable()?@"1":@"0";
     OP("textureReady")return textureReady()?@"1":@"0";
     OP("textureMode")return textureMode(a)?@"1":@"0";
     OP("textureSet")return setTextureMode(a,[b isEqual:@"1"])?@"1":@"0";
-    OP("textureStats")return textureStats(a);
+    OP("textureStats")return textureStats(a,jobs[a].started);
 #else
     OP("textureLab")return @"0";
 #endif

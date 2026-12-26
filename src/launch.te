@@ -3,7 +3,7 @@ import {clone} from "std/memory";
 import {toString,split,trim,startsWith,endsWith,includes,slice,replaceAll} from "std/text";
 import {tr,os,decode,encode,str,val,num,yes,obj,el,field,count,flag,put,set,enabled,parent,file,lower,exists,token,digits,words} from "./base";
 
-import {rule,processorLimit,paired,copyFolder,graphicsAPI,configured,dllOverrides,textureCandidate} from "./compatibility";
+import {rule,processorLimit,paired,copyFolder,graphicsAPI,configured,dllOverrides,textureCandidate,textureLab} from "./compatibility";
 import {automaticTools} from "./programs";
 import {automatic,manualLimit,matchDisplay,unityD3D} from "./automatic";
 
@@ -190,8 +190,10 @@ export fn launchPlan(g:&Json,b:&Json,screen:&Json,mode:string=""):Result<Json,st
         overrides+=";d3d11,d3d10core=n,b";
         enabled(spec,"dxvk",true);enabled(spec,"patched",g.boolOr("dxvkFenceFix",true));
         if n>0 {set(env,"DXVK_FRAME_RATE",toString(n));}
-    }else if engine=="mtld3d" && n>0 {set(env,"MTLD3D_CONFIG","present.maxFps="+toString(n));}
-    else if engine=="DXMT" && n>0 {set(env,"DXMT_CONFIG","d3d11.preferredMaxFrameRate = "+toString(n));}
+    }else if engine=="mtld3d" {
+        let config=frameConfig(g,b,actual,direct && tracked,n);
+        if config!=""{set(env,"MTLD3D_CONFIG",config);}
+    }else if engine=="DXMT" && n>0 {set(env,"DXMT_CONFIG","d3d11.preferredMaxFrameRate = "+toString(n));}
     else if !m {
         set(env,"WINE_D3D_CONFIG",engine=="Vulkan"?"renderer=vulkan":"renderer=gl");
         overrides+=";d3d9,dxgi,d3d10core,d3d11=b";
@@ -231,4 +233,28 @@ export fn launchPlan(g:&Json,b:&Json,screen:&Json,mode:string=""):Result<Json,st
     set(spec,"cwd",tracked?parent(p):p);set(spec,"exe",tracked?p:"");set(spec,"client",client);
     set(spec,"game",str(g,"name"));let label=engine+(yes(spec,"patched")?tr("launch.patch"):"");set(spec,"backend",label);
     return Ok(spec);
+}
+
+// This option only changes the resolution inside mtld3d. Never pass it
+// to a store process, system installer, a different renderer or a helper.
+export fn frameCandidate(g:&Json,b:&Json):bool {
+    if !textureLab() || store(g)!="" || !token(str(g,"id")){return false;}
+    let meta=val(g,"meta");let bits=num(meta,"bits");let api=num(meta,"api");
+    let name=lower(file(activePath(g)));
+    if (bits!=32 && bits!=64) || (api!=0 && api!=9) || yes(meta,"installer") || !endsWith(name,".exe"){return false;}
+    if name=="steam.exe" || name=="epicgameslauncher.exe" || name=="steamwebhelper.exe"{return false;}
+    return backend(g,b)=="mtld3d" && available(g);
+}
+export fn frameScale(g:&Json):int{
+    let scale=num(g,"renderScale");
+    return scale==85 || scale==75 || scale==50?scale:100;
+}
+fn frameConfig(g:&Json,b:&Json,actual:&Json,direct:bool,n:int):string{
+    let config=n>0?"present.maxFps="+toString(n):"";
+    let scale=frameScale(g);
+    if scale==100 || !direct || !frameCandidate(g,b) || os("spatialAvailable")!="1"{return config;}
+    let api=num(actual,"api");
+    if num(actual,"bits")!=num(val(g,"meta"),"bits") || (api!=0 && api!=9) || yes(actual,"installer"){return config;}
+    if config!=""{config+=";";}
+    return config+"render.scale=0."+toString(scale)+";render.lodBias=true";
 }

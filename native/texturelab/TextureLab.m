@@ -15,7 +15,20 @@
 #define INC(n) atomic_fetch_add_explicit(&(n),1,memory_order_relaxed)
 static _Atomic uint64_t vltRaw, vltGPU, vltBinds, vltDraws;
 static _Atomic unsigned vltUploads, vltCandidates, vltChanges, vltFrames, vltSkipped,
-    vltWidth, vltHeight, vltSlots[16], vltApplied[16], vltBaseCount[4];
+    vltSlots[16], vltApplied[16], vltBaseCount[4];
+// The worker takes one coherent snapshot of source and visible picture.
+// Resolution is capped at 32767 pixels per axis. No Metal handle is saved.
+enum { VLTNoPass=0, VLTSameSize, VLTMetalFX, VLTTransition, VLTFiltered };
+static _Atomic uint64_t vltPicture;
+static _Atomic unsigned vltMetalFXFrames, vltTransitionFrames, vltFilteredFrames, vltFailedFrames;
+// mtld3d can issue unrelated MetalFX readbacks on another thread, or on
+// this thread before Present. The latch covers only the synchronous
+// begin/encode/end interval. A fallback after a declined scaler stays false.
+static _Thread_local bool vltInPresent, vltFXEncoded;
+static uint64_t vltPictureInfo(size_t w,size_t h,size_t outW,size_t outH,unsigned route) {
+    if (!w || !h || !outW || !outH || (w | h | outW | outH)>32767) return 0;
+    return w | (h<<15) | (outW<<30) | (outH<<45) | ((uint64_t)route<<60);
+}
 static _Atomic bool vltWanted, vltEnabled;
 static uint64_t vltGPUCap;
 static const uint64_t vltRawCap=128*1024*1024;
@@ -174,7 +187,14 @@ static void vltReport(void) {
         } else if (!m->rejected && vltAge(frame,GET(m->last))<90 && GET(m->count)>1) queued++;
     }
     for (int i=0;i<16;i++) { [slots addObject:@(GET(vltSlots[i]))];[replaced addObject:@(GET(vltApplied[i]))]; }
-    NSDictionary *stats=@{@"version":@1,@"pid":@(getpid()),@"width":@(GET(vltWidth)),@"height":@(GET(vltHeight)),
+    uint64_t picture=GET(vltPicture);
+    NSArray *routes=@[@"failed",@"native",@"metalfx",@"settling",@"filter"];
+    NSDictionary *stats=@{@"version":@2,@"pid":@(getpid()),
+        @"width":@(picture&32767),@"height":@((picture>>15)&32767),
+        @"outputWidth":@((picture>>30)&32767),@"outputHeight":@((picture>>45)&32767),
+        @"route":routes[picture>>60],@"metalFXFrames":@(GET(vltMetalFXFrames)),
+        @"transitionFrames":@(GET(vltTransitionFrames)),@"filteredFrames":@(GET(vltFilteredFrames)),
+        @"failedFrames":@(GET(vltFailedFrames)),
         @"frames":@(frame),@"enabled":@(GET(vltEnabled)),@"ready":@(ready),@"active":@(active),@"queued":@(queued),
         @"gpuLimitMiB":@(vltGPUCap/vltMiB),@"deferred":@(vltDeferred),@"shared":@(vltShared),
         @"generated":@(vltInference),@"cached":@(vltHits),@"errors":@(vltErrors),@"error":@(vltStatus),
@@ -324,11 +344,25 @@ bool vela_texture_bind(void *renderer,void *texture,size_t slot) {
     INC(vltDraws); INC(vltApplied[slot]);
     return true;
 }
-void vela_texture_present(void *buffer,void *texture) {
+void vela_present_begin(void) {
+    vltInPresent=true;
+    vltFXEncoded=false;
+}
+void vela_metalfx_encoded(void) {
+    if (vltInPresent) vltFXEncoded=true;
+}
+void vela_present_end(size_t w,size_t h,size_t outW,size_t outH,bool settled,bool presented) {
+    bool used=vltInPresent && vltFXEncoded;
+    vltInPresent=false;
+    vltFXEncoded=false;
     if (!vltActive()) return;
-    id<MTLTexture> src=(__bridge id<MTLTexture>)texture;
-    SET(vltWidth,(unsigned)src.width); SET(vltHeight,(unsigned)src.height);
+    unsigned route;
+    if (!presented) {route=VLTNoPass;INC(vltFailedFrames);}
+    else if (used) {route=VLTMetalFX;INC(vltMetalFXFrames);}
+    else if (w==outW && h==outH) route=VLTSameSize;
+    else if (!settled && w<=outW && h<=outH) {route=VLTTransition;INC(vltTransitionFrames);}
+    else {route=VLTFiltered;INC(vltFilteredFrames);}
+    SET(vltPicture,vltPictureInfo(w,h,outW,outH,route));
     INC(vltFrames);
-    (void)buffer;
     SET(vltEnabled,GET(vltWanted));
 }

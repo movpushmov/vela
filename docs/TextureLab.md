@@ -1,4 +1,4 @@
-# Vela Texture Lab
+# Vela MetalFX
 
 A local, opt-in experiment for Apple silicon on macOS 27. Build it as a separate app.
 Its library, diagnostic logs, test environments and image cache live under the
@@ -8,7 +8,7 @@ paths, saves and game assets. The public sources contain no game data.
 
 ### Scope
 
-The standard Vela build ignores the bundled recommendations. Texture Lab additionally
+The standard Vela build ignores the bundled recommendations. The MetalFX experiment additionally
 indexes [Compatibility.json](../assets/Compatibility.json) once per session.
 A local override in the library directory takes precedence. Entries match the
 executable filename and architecture. Store entries also need the matching
@@ -26,6 +26,63 @@ Store clients, multiplayer profiles and unrecognized games receive no layer.
 A shared executable name alone cannot establish edition or game version.
 Keep experiments in disposable copies. Do not add scripts, install locations,
 account information, game resources or save data to the catalog.
+
+### Spatial upscaling
+
+The **Graphics** button also has a per-card render scale for direct local
+Direct3D 9 launches through mtld3d on devices that support MetalFX Spatial.
+This part uses the renderer's own [scaling option](https://github.com/athei/mtld3d/blob/v0.19.1/mtld3d.conf).
+It works independently of the VideoToolbox image model and needs no game
+entry or DLL replacement. Automatic setup never selects a reduced scale.
+Selecting a value persists it for this game, including under automatic setup.
+Changing it takes effect on the **next launch**. The advanced settings reset
+restores 100%. Store clients, installers, non-D3D9 backends and companion
+launch plans do not receive the setting.
+
+| Mode | Per-axis scale | Input for a 2560 × 1440 game |
+| --- | ---: | ---: |
+| Original | 100% | 2560 × 1440 |
+| Quality | 85% | 2176 × 1224 |
+| Balanced | 75% | 1920 × 1080 |
+| Speed | 50% | 1280 × 720 |
+
+At 100%, Vela leaves the game's normal settings in effect. The others pass a
+validated render scale and mip level adjustment alongside any manual FPS limit.
+The driver multiplies the game's back buffer resolution by the selected factor.
+The window, display mode, aspect ratio and game configuration stay in place.
+Independent render targets can keep their own sizes. Spatial scaling processes
+a single frame, including text and HUD. It does not add frames or use temporal
+motion vectors. Lowering the input resolution may help a GPU-bound game.
+If the CPU or synchronization limits frame rate, it can cost clarity without
+improving performance.
+
+On the instrumented Prototype profile, the last recorded frame lists the source
+and output dimensions separately from the requested preset. Only a successful
+MetalFX encoding inside the corresponding present pass receives the MetalFX
+label. Warm-up, same-size, failed and plain filtered passes are distinct.
+The route counters describe encoding, not a guarantee of scanout. Other cards
+use the unmodified renderer and have no in-app route telemetry.
+
+#### Check the output
+
+Compare at the same display resolution, game settings and camera position.
+Keep texture replacement off when testing the render scale. For a texture
+comparison, leave the scale fixed and switch textures in the running game.
+Wait for uploads to settle. A lower render resolution can also change the
+mip level, sharpening and detail in the interface.
+
+Open **Graphics** on an instrumented card to refresh its latest sample.
+The badge shows the requested scale. The session row shows the actual route.
+For example, **2176 × 1224 → 2560 × 1440** with **MetalFX Spatial** is a
+successful 85% pass. A small window can produce a smaller destination than
+the render target. The driver then uses ordinary filtering. If the monitor
+configuration changes or the game starts in a small window, restore the
+target display, relaunch in full screen and verify the session row again.
+
+Keep the Lab and its test files together. macOS can ask for folder access
+when the Lab is in a protected location or after replacing a local build.
+The comparison images and timing data are local test outputs and are
+excluded from source packages.
 
 ### Build
 
@@ -45,7 +102,7 @@ curl --fail --location --proto '=https' --proto-redir '=https' \
   --output build/lab/mtld3d.tar.xz
 tools/texture-driver.sh build/lab/mtld3d build/lab/driver
 tools/texture-lab.sh build/Vela.app build/lab/driver/mtld3d.so \
-  build/lab/mtld3d.tar.xz "build/lab/Vela Texture Lab.app"
+  build/lab/mtld3d.tar.xz "build/lab/Vela MetalFX.app"
 ~~~
 
 The host verifies the signed base app and Mach9, checks the archive digest and
@@ -55,13 +112,13 @@ The embedded Wine app retains its original signature. See [credits](../THIRD_PAR
 This experiment registers no document types or services and does not run the updater.
 There is no release or signing workflow for this variant.
 
-### Try it
+### Try AI textures
 
 1. Create a dedicated copy of your legally installed local game below
    **Test Data/Library/Application Support/Vela/Games**. Use the original EXE
    name. Import that copy into the Lab. Never point a Lab environment at
    a live save directory. Check Windows Documents links if cloning a prefix.
-2. Use the default profile. In the eligible game card, click the texture badge
+2. Use the default profile. In the eligible game card, open **Graphics**
    above the title and choose **Original** or **Apple AI ×2**. The selected mode
    persists for this card. If the Apple image model is missing or unsupported,
    this build keeps the original textures. A different existing D3D9 wrapper
@@ -91,9 +148,8 @@ A utility queue applies Apple's [VideoToolbox super-resolution model](https://de
 to still images at 4× using 256-pixel tiles with 16 pixels of border context.
 It resolves the output to 2×, validates color and structure, builds all mip levels
 and publishes both linear and sRGB texture views. The game keeps its original
-resources. Only fragment sampling is substituted. Render resolution, UI composition
-and the game's graphics settings are unchanged. There is no frame reconstruction
-or frame generation.
+resources. The texture option substitutes only fragment sampling. It leaves the selected
+frame scale and the game's graphics settings alone.
 
 - Source staging is capped at 128 MiB. Replacement texture storage is capped
   at 1/64 of physical memory, clamped to 128–768 MiB. These are separate budgets,
@@ -110,7 +166,7 @@ or frame generation.
 ### Checks
 
 ~~~sh
-lab="build/lab/Vela Texture Lab.app"
+lab="build/lab/Vela MetalFX.app"
 "$lab/Contents/MacOS/Vela" --self-test
 python3 -B tests/texture_profiles.py "$lab"
 xcrun clang -O2 -Wall -Wextra -Werror -fobjc-arc -fblocks -mmacosx-version-min=27.0 \
@@ -122,7 +178,7 @@ build/lab/test-textures
 On a machine with the model ready, run the additional checks in a new local directory.
 
 ~~~sh
-python3 -B tests/texture_profiles.py "$lab" --require-model
+python3 -B tests/texture_profiles.py "$lab" --require-model --require-spatial
 trial="$(mktemp -d "$PWD/build/lab/fixture.XXXXXXXX")/TextureLab/Fixture"
 mkdir -p "$trial"
 build/lab/test-textures "$trial" cold

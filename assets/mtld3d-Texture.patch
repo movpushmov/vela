@@ -1,6 +1,6 @@
 --- a/unix/unix/src/metal/command.rs
 +++ b/unix/unix/src/metal/command.rs
-@@ -52,6 +52,16 @@
+@@ -52,6 +52,18 @@
  };
  
  pub mod diagnostics;
@@ -12,24 +12,38 @@
 +                           pitch: usize, width: usize, height: usize);
 +    fn vela_texture_copy(dst: *const c_void, src: *const c_void, whole: bool);
 +    fn vela_texture_bind(enc: *const c_void, tex: *const c_void, slot: usize) -> bool;
-+    fn vela_texture_present(cb: *const c_void, src: *const c_void);
++    fn vela_present_begin();
++    fn vela_present_end(width: usize, height: usize, out_width: usize, out_height: usize,
++                        settled: bool, presented: bool);
 +}
  
  /// `Retained<ProtocolObject<dyn MTLCommandBuffer>>` is not `Send`/`Sync` in objc2.
  ///
-@@ -904,6 +914,11 @@
-     args: &PresentEncode<'_>,
- ) {
-     let attachment = args.attachment;
-+    // SAFETY: both are live for this call, before the final compositing pass.
-+    unsafe {
-+        vela_texture_present(core::ptr::from_ref(cmd_buf).cast(),
-+                             core::ptr::from_ref(args.source).cast());
-+    }
+@@ -982,6 +994,9 @@
+         .filter(|att| att.gamma_active())
+         .map_or(0, |att| att.layer());
  
-     // HDR present: when the layer is configured for EDR
-     // (RGBA16Float + an extended-linear colorspace + wantsEDR),
-@@ -2538,6 +2553,15 @@
++    // SAFETY: Vela observes the synchronous encode on this thread only.
++    // A readback or an earlier upscale on the queue is not a present.
++    unsafe { vela_present_begin() };
+     let presented = if hdr {
+         match route {
+             PresentRoute::Upscale => encode_hdr_present_upscaled(
+@@ -1024,6 +1039,13 @@
+             PresentRoute::Shader => encode_present_copy(cmd_buf, args.source, &target, gamma_layer),
+         }
+     };
++    // SAFETY: only dimensions and outcomes cross this boundary.
++    unsafe {
++        vela_present_end(
++            geometry.src.0, geometry.src.1, geometry.dst.0, geometry.dst.1,
++            settled, presented,
++        );
++    }
+     if !presented {
+         // The drawable is framebuffer-only, so no blit can write it, and a
+         // drawable presented with nothing written reads as noise (magenta on
+@@ -2538,6 +2560,15 @@
                      continue;
                  }
                  mtld3d_shared::crumb!("blit:buf2tex", cmd.src_handle, cmd.dst_handle);
@@ -45,7 +59,7 @@
                  // `depth` is the slice count (1 for a 2D texture, >1 for a
                  // volume/3D texture) and `bytes_per_image` the per-slice byte
                  // stride. For the 2D hot path the PE side passes `depth == 1`
-@@ -2669,6 +2693,16 @@
+@@ -2669,6 +2700,16 @@
                      },
                  );
                  mtld3d_shared::crumb!("blit:tex2tex", cmd.src_handle, cmd.dst_handle);
@@ -62,7 +76,7 @@
                  // SAFETY: objc2 typed binding; the encoder retains `src`/`dst`
                  // into the command buffer's resource set; the region fits both
                  // live mip extents, including depth, as checked above. Array
-@@ -3213,7 +3247,10 @@
+@@ -3213,7 +3254,10 @@
                      // SAFETY: objc2 typed binding; the encoder retains the
                      // texture into the command buffer's resource set.
                      unsafe {
@@ -74,3 +88,20 @@
                      }
                  }
                  Some(CommandType::SetVertexTexture) => {
+--- a/unix/unix/src/metal/upscale.rs
++++ b/unix/unix/src/metal/upscale.rs
+@@ -448,6 +448,14 @@
+     // `TABLES`, so the order is `scalers` first, and a lock added inside a
+     // `finish` pass keeps it.
+     let encoded = finish(cmd_buf, &output, dst);
++    if encoded {
++        unsafe extern "C" {
++            fn vela_metalfx_encoded();
++        }
++        // SAFETY: no pointers escape. Report only a completed encode,
++        // including the pass that consumes the scaler output.
++        unsafe { vela_metalfx_encoded() };
++    }
+     log::debug!(target: "mtld3d::unix::present",
+         "MetalFX encoded={encoded} {}x{} -> {}x{} {:?}, destination storage {:?} usage {:?}",
+         src.width(), src.height(), dst.extent().0, dst.extent().1, key.mode,

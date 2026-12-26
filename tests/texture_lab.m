@@ -51,15 +51,57 @@ static void colorChecks(void) {
 static void tick(id<MTLTexture> t,VLTTestEncoder *enc,int n) {
     for(int i=0;i<n;i++) @autoreleasepool {
         vela_texture_bind((__bridge void *)enc,(__bridge void *)t,0);
-        vela_texture_present(NULL,(__bridge void *)t);
+        vela_present_begin();
+        vela_present_end(t.width,t.height,t.width,t.height,true,true);
         usleep(12500);
     }
+}
+// Exercise the real per-present reporting bridge without creating a window.
+static void frameChecks(void) {
+    assert(vltPictureInfo(32768,1,1,1,VLTMetalFX)==0);
+    assert(vltPictureInfo(1,1,0,1,VLTMetalFX)==0);
+    vela_metalfx_encoded(); // A readback outside Present must never count.
+    vela_present_begin();
+    vela_present_end(2560,1440,2560,1440,true,true);
+    assert(GET(vltPicture)==vltPictureInfo(2560,1440,2560,1440,VLTSameSize));
+    vela_present_begin();
+    vela_present_end(1920,1080,2560,1440,false,true);
+    assert(GET(vltPicture)>>60==VLTTransition && GET(vltTransitionFrames)==1);
+    vela_present_begin();
+    dispatch_semaphore_t done=dispatch_semaphore_create(0);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{
+        vela_metalfx_encoded();
+        dispatch_semaphore_signal(done);
+    });
+    assert(!dispatch_semaphore_wait(done,dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC)));
+    vela_present_end(1920,1080,2560,1440,true,true);
+    assert(GET(vltPicture)>>60==VLTFiltered && GET(vltFilteredFrames)==1);
+    vela_present_begin();
+    vela_metalfx_encoded();
+    vela_present_end(1920,1080,2560,1440,true,false);
+    assert(GET(vltPicture)>>60==VLTNoPass && GET(vltFailedFrames)==1);
+    assert(!GET(vltMetalFXFrames));
+    vela_present_begin();
+    vela_metalfx_encoded();
+    vela_present_end(1920,1080,2560,1440,true,true);
+    assert(GET(vltMetalFXFrames)==1);
+    dispatch_sync(vltWorker,^{vltReport();});
+    NSData *r=[NSData dataWithContentsOfFile:vltPath(@"stats.json")];
+    NSDictionary *v=[NSJSONSerialization JSONObjectWithData:r options:0 error:nil];
+    assert([v[@"route"] isEqual:@"metalfx"] && [v[@"width"] intValue]==1920 && [v[@"height"] intValue]==1080);
+    assert([v[@"outputWidth"] intValue]==2560 && [v[@"outputHeight"] intValue]==1440);
+    assert([v[@"metalFXFrames"] intValue]==1 && [v[@"frames"] intValue]==5);
+    vela_present_begin();
+    vela_present_end(1920,1080,2560,1440,true,true);
+    assert(GET(vltPicture)>>60==VLTFiltered && GET(vltMetalFXFrames)==1);
 }
 static void liveChecks(NSString *directory,BOOL cached) {
     assert(directory.isAbsolutePath && [directory.lastPathComponent isEqual:@"Fixture"]);
     assert(setenv("VELA_TEXTURE_DIR",directory.fileSystemRepresentation,1)==0);
     NSString *mode=[directory stringByAppendingPathComponent:@"mode"];
     assert([@"1" writeToFile:mode atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+    assert(vltActive());
+    frameChecks();
     assert(vltConfiguration().configurationModelStatus==VTSuperResolutionScalerConfigurationModelStatusReady);
     id<MTLDevice> gpu=MTLCreateSystemDefaultDevice();
     assert(gpu);

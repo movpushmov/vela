@@ -154,6 +154,23 @@ main[data-store="Steam"] .source{color:#8cc7ff}main[data-store="Epic Games"] .so
 .labMode,.labStats{display:grid;grid-template-columns:1fr 1fr;gap:5px;background:#101114;border:1px solid var(--line);border-radius:13px;padding:4px}
 .labMode button{background:transparent;color:#b9b9c0;border:1px solid transparent}
 .labMode .picked{color:#ff996d;background:#ff85541f;border-color:#ff855465}
+.frameGroup{display:grid;gap:8px}
+.frameGroup>.labRow b{font-size:14px;font-weight:600}
+.modal .frameGroup p,.modal .labNote p{margin:0;line-height:1.45;font-size:12px}
+.modal .labNote{display:grid;gap:5px;padding:12px 14px}
+.fxMode{grid-template-columns:repeat(4,minmax(0,1fr))}
+.fxMode button{display:grid;gap:3px;padding:9px 2px;font-size:13px;font-weight:575}
+.fxMode button small{font-size:12px;font-variant-numeric:tabular-nums}
+.fxMode .picked small{color:inherit}
+.labMode button:not(.picked):hover{background:#ffffff0a;color:white}
+.framePath{font-size:12px;color:var(--ice);gap:6px;flex-wrap:wrap}
+.framePath strong{font-weight:520;letter-spacing:.01em;color:#e1e3e8;font-variant-numeric:tabular-nums}
+.sessionInfo{border-top:1px solid var(--line);padding-top:12px}
+.sessionInfo .labStats{margin-top:3px;padding:9px 0}
+.modal:has(.frameGroup){width:min(590px,94vw);padding:22px 24px}
+.modal:has(.frameGroup) .options{gap:16px;margin:16px 0}
+.modal:has(.frameGroup) .end{padding-top:12px}
+.modal:has(.frameGroup) h2{font-weight:640}
 .labRow{display:flex;align-items:center;justify-content:space-between}
 .labRow small{color:#bdbec8;font-variant-numeric:tabular-nums}
 .labStats{grid-template-columns:repeat(3,minmax(0,1fr));padding:15px 0;gap:0;background:#ffffff05}

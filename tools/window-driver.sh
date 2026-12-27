@@ -21,6 +21,7 @@ git -C "$upstream" archive "$revision" include dlls/winemac.drv COPYING.LIB LICE
 (cd "$work/source" && patch --batch -p1 < "$repo/assets/winemac-background.patch")
 headers="$work/source/include"
 src="$work/source/dlls/winemac.drv"
+python3 -B tests/window_pointer.py "$src"
 # This Objective-C/C target has no optional Unix configure features.
 # The driver includes only Wine IDL, Wine headers and the Apple SDK.
 printf '#ifndef __WINE_CONFIG_H\n#define __WINE_CONFIG_H\n#endif\n' > "$work/include/config.h"

@@ -160,8 +160,15 @@ or taking over the pointer. It follows desktop changes. Its close button
 asks Wine to quit normally. If the preview is covered or stops presenting,
 rolling rates clear and comparison reports flag the interruption. A missing
 display timestamp alone cannot diagnose a slowdown in the game.
-Use a separate test fixture to navigate game menus. Preview timings include the
-window compositor and may differ from a focused fullscreen run.
+Background measurement is passive. Do not steer the camera with synthesized
+mouse input. Windows foreground state in a separate Wine prefix does not
+isolate the Mac pointer. The optional window driver checks for an active
+Mac application and a key Wine window before moving or confining the cursor.
+Explicit previews also reject these requests from helper processes inheriting
+the preview environment. The driver build tests pointer ownership using a mock
+application without moving or confining the Mac cursor. Use synthetic Metal scenes for reproducible motion.
+Preview timings include the window compositor and may differ from a focused
+fullscreen run.
 
 ### Build
 

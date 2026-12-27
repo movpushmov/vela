@@ -17,7 +17,7 @@ static bool vfgEnabled(void) {
 // A display refresh is one unit. Count demand at the game submitter, before
 // waiting for Metal drawables. Budget at most one extra position per pair.
 // Excess capacity is never banked over a stall or a queue full of real frames.
-typedef struct { double ready,credit; } VFGClock;
+typedef struct { double ready,credit,blocked; } VFGClock;
 static bool vfgFill(VFGClock *clock,double now,double queued,double hz,bool continuous) {
     double ready=now-queued;
     double delta=ready-clock->ready;
@@ -26,7 +26,10 @@ static bool vfgFill(VFGClock *clock,double now,double queued,double hz,bool cont
         clock->credit=0;
         return false;
     }
-    double slots=delta*hz;
+    // A slow nextDrawable can stall the very next game submission. Never
+    // feed that delay back into the generator as new demand. Ignore only
+    // the first 0.1 ms of acquisition noise.
+    double slots=fmax(0,delta-fmax(0,clock->blocked-.0001))*hz;
     clock->credit=fmax(-1.0,fmin(1.999,clock->credit+slots-1));
     if (queued*hz>.45) {
         clock->credit=fmin(0,clock->credit);
@@ -130,6 +133,7 @@ void vela_frame_real(const void *lease,const void *buffer,const void *real,
     if (!lease) return;
     VFGLease *ticket=(__bridge VFGLease *)lease;
     VFGSession *s=ticket->session;
+    if (ticket->adaptive) s->clock.blocked=drawables;
     if (!real) {
         s->last=0;
         SET(vfgStatus,VFGTimeout);

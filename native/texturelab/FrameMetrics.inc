@@ -136,7 +136,7 @@ static NSDictionary *vfgReportAt(double now) {
     NSMutableArray *bins=[NSMutableArray arrayWithCapacity:VFGBins];
     for (unsigned i=0;i<VFGBins;i++) [bins addObject:@(s.ticks[i])];
     NSArray *states=@[@"off",@"display",@"format",@"priming",@"active",@"unavailable",@"timeout",@"paused"];
-    return @{@"generation":@(generation),@"adaptive":@((generation&VFGModeMask)==VFGAdaptiveMode),
+    return @{@"generation":@(generation),@"adaptive":@((BOOL)((generation&VFGModeMask)==VFGAdaptiveMode)),
              @"gameAgeMS":@(s.gameAgeMS),@"state":states[GET(vfgStatus)],@"refresh":@(GET(vfgRate)),@"errors":@(GET(vfgErrors)),
              @"occluded":@(s.occluded),@"stale":@(stale),@"visibilityChanges":@(s.visibilityChanges),
              @"game":@(s.shown[0]),@"generated":@(s.shown[1]),

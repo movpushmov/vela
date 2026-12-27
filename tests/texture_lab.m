@@ -209,6 +209,18 @@ static void adaptiveChecks(void) {
     assert(!vfgFill(&clock,1.09,0,144,true));
     assert(!vfgFill(&clock,1.11,NAN,144,true));
     assert(!vfgFill(&clock,1.12,0,144,true));
+    // Each extra presentation now makes the next packet arrive 6 ms
+    // later. Crediting that as demand would lock a fast game to half rate.
+    clock=(VFGClock){0};
+    double t=1;
+    int n=0;
+    for (int i=0;i<=108;i++) {
+        bool insert=vfgFill(&clock,t,0,144,i!=0);
+        n+=insert;
+        clock.blocked=insert?.006:0;
+        t+=1./108+clock.blocked;
+    }
+    assert(n==36);
     puts("Adaptive frame budget, full-rate bypass and backlog checks passed");
 }
 static void pacingChecks(void) {

@@ -1,10 +1,10 @@
 import {Json} from "std/json";
-import {toString,graphemeSlice,endsWith,startsWith} from "std/text";
+import {toString,graphemeSlice,endsWith} from "std/text";
 import {tr,os,encode,decode,str,val,num,yes,esc,file,lower,token,digits,exists} from "./base";
 import {all,current,getGame,environments,bottle,running,inGame,pending,liveSteam,sortOrder,manualCards} from "./library";
-import {prefixFor,nativePanels,backend,available,origin,store,withClient,cap,appid,copyActive,activePath,metalRoute,resolution,frameCandidate,frameScale} from "./launch";
+import {prefixFor,nativePanels,backend,available,origin,store,withClient,cap,appid,copyActive,activePath,metalRoute,resolution,frameCandidate,frameScale,layerCandidate} from "./launch";
 import {modes} from "./programs";
-import {processorLimit,paired,rule,graphicsAPI,profileError,textureLab,textureCandidate,recommendation} from "./compatibility";
+import {processorLimit,paired,rule,graphicsAPI,profileError,textureLab,recommendation,selectedProfile,canSelectProfile} from "./compatibility";
 import {automatic,gaming,manualDraft,matchDisplay} from "./automatic";
 export fn button(kind:&string,label:&string,v:string="",style:string=""):string{
     return "<button type='button' class='"+style+"' data-act='"+kind+"' data-v='"+esc(v)+"'>"+esc(label)+"</button>";
@@ -97,16 +97,12 @@ fn detail(g:&Json):string {
     if g.items("companions").length>0{links+=tool("companions","puzzlepiece.extension",tr("tool.title"),tr("tool.tab"),"link");}
     links+=tool("settings","slider.horizontal.3",tr("settings.advanced"),tr("common.configure"),"link");
     let badge="";
-    let spatial=frameCandidate(g,bottle(str(g,"bottleID")));
+    let b=bottle(str(g,"bottleID"));
+    let spatial=frameCandidate(g,b);
     if recommendation(g).has("confidence") || spatial{
-        let text=tr("compatibility.title");
-        if labEligible(g){text=os("textureMode",id)=="1"?tr("texture.active"):tr("texture.off");}
-        if spatial && os("spatialAvailable")=="1"{
-            text=frameScale(g)==100?tr("frame.title"):"MetalFX · "+toString(frameScale(g))+"%";
-            if labEligible(g) && os("textureMode",id)=="1" && os("textureReady")=="1"{text+=" · "+tr("texture.active");}
-        }
-        if spatial && labEligible(g) && yes(g,"frameGeneration"){text+=yes(g,"frameAdaptive")?" · FG "+tr("frame.adaptive"):" · FG ×2";}
-        badge=tool("labDetails","square.3.layers.3d",spatial?tr("frame.title"):tr("compatibility.title"),text,"labBadge");
+        let text=spatial?tr("frame.title"):tr("compatibility.title");
+        let active=spatial && (frameScale(g)!=100 || (layerCandidate(g,b) && (yes(g,"frameGeneration") || yes(g,"keepRunning") || os("textureMode",id)=="1")));
+        badge=tool("graphicsDetails","square.3.layers.3d",text,text,active?"labBadge active":"labBadge");
     }
     let title="<div class='intro'>"+badge+"<h1>"+esc(str(g,"name"))+"</h1><div class='actions'>"+play+"<div class='controls'>"+links+"</div></div></div>";
     let data=" data-fav='"+(fav?"1":"0")+"' data-id='"+esc(id)+"' data-viewer='"+esc(os("viewer"))+"' data-ready='"+(start?"1":"0")+"' data-store='"+esc(store(g))+"'";
@@ -158,24 +154,26 @@ export fn appSettings():string{
     if os("lastBackup")!=""{field+=button("backup",tr("upgrade.reveal"));}
     return modal(tr("app.title"),tr("app.explain"),field,button("applyLanguage",tr("common.save"),"","primary"));
 }
-export fn labEligible(g:&Json):bool {
-    return textureCandidate(g) && startsWith(str(g,"path"),os("root")+"/Games/") && backend(g,bottle(str(g,"bottleID")))=="mtld3d";
+fn profilePicker(g:&Json,entry:&Json):string{
+    if textureLab() || str(val(entry,"options"),"prefix")=="" || !available(g){return "";}
+    let active=selectedProfile(g,entry);
+    if inGame(str(g,"id")){return "<p>"+esc(tr("compatibility.quit"))+"</p>";}
+    if !active && !canSelectProfile(g){return "<p>"+esc(tr("compatibility.manual"))+"</p>";}
+    let text=active?tr("compatibility.separate"):tr("compatibility.existing");
+    let action=active?tr("compatibility.restore"):tr("compatibility.apply");
+    return "<p>"+esc(text)+"</p>"+button("profileSelect",action,active?"0":"1");
 }
-export fn labDetails(g:&Json):string{
+export fn graphicsDetails(g:&Json):string{
     let r=recommendation(g);let state=str(r,"confidence");
-    let id=str(g,"id");let on=os("textureMode",id)=="1";
+    let id=str(g,"id");let b=bottle(str(g,"bottleID"));
     let evidence=state=="tested"?tr("compatibility.tested"):state=="upstream"?tr("compatibility.upstream"):tr("compatibility.suggested");
     let desc=str(val(r,"description"),os("language"));
-    let spatial=frameCandidate(g,bottle(str(g,"bottleID")));
+    let spatial=frameCandidate(g,b);
     let body="";let action="";
     if spatial{body+=framePicker(g);}
-    if labEligible(g){
-        if spatial{body+=generationPicker(g);if os("windowLayer")=="1"{body+=backgroundPicker(g);}}
-        if os("textureReady")=="1"{
-            body+="<div class='frameGroup'><div class='labRow'><b>"+esc(tr("frame.textures"))+"</b><small>⌃⇧6</small></div>";
-            body+="<div class='labMode textureChoices'>"+button("textureSelect",tr("texture.original"),"0",on?"":"picked")+button("textureSelect",tr("texture.hd"),"1",on?"picked":"")+"</div>";
-            body+="<p>"+esc(tr("texture.hint"))+"</p></div>";
-        }else{body+="<p>"+esc(tr("texture.unavailable"))+"</p>";}
+    if layerCandidate(g,b){
+        body+=generationPicker(g)+texturePicker(id);
+        if os("windowLayer")=="1"{body+=backgroundPicker(g);}
         let stats=decode(os("textureStats",id));
         if num(stats,"frames")>0{
             body+="<div class='frameGroup sessionInfo'><div class='labRow'><b>"+esc(running(id)?tr("texture.session"):tr("texture.previous"))+"</b></div>"+frameReport(stats)+generationReport(stats);
@@ -185,10 +183,11 @@ export fn labDetails(g:&Json):string{
             if num(stats,"errors")>0{body+="<p>"+esc(tr("texture.failed"))+"</p>";}
             body+="</div>";
         }
-        if running(id){action=button("labDetails",tr("texture.refresh"));}
+        if running(id){action=button("graphicsDetails",tr("texture.refresh"));}
     }
-    if state!=""{body+="<div class='labNote'><b>"+esc(evidence)+"</b><p>"+esc(desc)+"</p></div>";}
-    return modal(spatial?tr("frame.title"):tr("compatibility.title"),str(g,"name")+" · Vela MetalFX",body,action);
+    if state!=""{body+="<div class='labNote'><b>"+esc(evidence)+"</b><p>"+esc(desc)+"</p>"+profilePicker(g,r)+"</div>";}
+    body="<div class='graphics' data-graphics='"+esc(id)+"'>"+body+"</div>";
+    return modal(spatial?tr("frame.title"):tr("compatibility.title"),str(g,"name"),body,action);
 }
 export fn pick(label:&string,k:&string,t:&string,list:&string[]):string {
     let opts="";
@@ -363,12 +362,32 @@ fn scaleChoice(n:int,caption:&string,scale:int):string{
     let text=toString(n);
     return "<button type='button' data-act='frameSelect' data-v='"+text+"' class='"+(scale==n?"picked":"")+"' aria-pressed='"+(scale==n?"true":"false")+"'><span>"+esc(caption)+"</span><small>"+text+"%</small></button>";
 }
+fn graphicsChoice(kind:&string,label:&string,v:&string,selected:bool):string{
+    return "<button type='button' data-act='"+kind+"' data-v='"+v+"' class='"+(selected?"picked":"")+"' aria-pressed='"+(selected?"true":"false")+"'>"+esc(label)+"</button>";
+}
+fn texturePicker(id:&string):string{
+    let on=os("textureMode",id)=="1";let live=os("textureLive",id)=="1";
+    let state=os("textureStatus");let title=esc(tr("frame.textures"));
+    let when=live?(on?tr("texture.active"):tr("texture.off"))+" · ⌃⇧6":inGame(id)?tr("frame.restart"):tr("frame.next");
+    let body="";
+    if state=="ready"{
+        let choices=graphicsChoice("textureSelect",tr("texture.original"),"0",!on)+graphicsChoice("textureSelect",tr("texture.hd"),"1",on);
+        body="<div role='group' aria-label='"+title+"' class='labMode textureChoices'>"+choices+"</div><p>"+esc(tr("texture.hint"))+"</p>";
+    }else{
+        when="";
+        if state=="available" || state=="failed"{
+            body="<p>"+esc(state=="failed"?tr("texture.downloadFailed"):tr("texture.downloadHint"))+"</p>"+button("downloadTexture",tr("texture.download"));
+        }else{body="<p>"+esc(state=="downloading"?tr("texture.downloading"):tr("texture.unavailable"))+"</p>";}
+        if on{body+=button("textureSelect",tr("texture.off"),"0");}
+    }
+    return "<div class='frameGroup'><div class='labRow'><b>"+title+"</b><small>"+esc(when)+"</small></div>"+body+"</div>";
+}
 fn framePicker(g:&Json):string{
     if os("spatialAvailable")!="1"{return "<p>"+esc(tr("frame.unsupported"))+"</p>";}
     let scale=frameScale(g);
     let choices=scaleChoice(100,tr("frame.original"),scale)+scaleChoice(85,tr("frame.quality"),scale)+scaleChoice(75,tr("frame.balance"),scale)+scaleChoice(50,tr("frame.fast"),scale);
     let note=scale==100?tr("frame.nativeHint"):tr("frame.scaledHint");
-    let change=running(str(g,"id"))?tr("frame.restart"):tr("frame.next");
+    let change=inGame(str(g,"id"))?tr("frame.restart"):tr("frame.next");
     return "<div class='frameGroup'><div class='labRow'><b>"+esc(tr("frame.scale"))+"</b><small>"+esc(change)+"</small></div><div role='group' aria-label='"+esc(tr("frame.scale"))+"' class='labMode fxMode'>"+choices+"</div><p>"+esc(note)+"</p></div>";
 }
 fn frameReport(stats:&Json):string{
@@ -388,23 +407,23 @@ fn frameReport(stats:&Json):string{
 fn generationPicker(g:&Json):string{
     let on=yes(g,"frameGeneration");
     let adaptive=on && yes(g,"frameAdaptive");
-    let when=running(str(g,"id"))?tr("frame.restart"):tr("frame.next");
+    let when=inGame(str(g,"id"))?tr("frame.restart"):tr("frame.next");
     let title=esc(tr("frame.generation"));
     let session=os("frameComparison",str(g,"id"));
     let compare="";
     if session=="original" || session=="paired" || session=="adaptive"{
         when=tr("frame.live");
         let action=session=="original"?tr("frame.resume"):tr("frame.compare");
-        compare="<div class='labRow'>"+button("compareFrames",action)+"<small>⌃⇧7</small></div>";
+        if on || session!="original"{compare="<div class='labRow'>"+button("compareFrames",action)+"<small>⌃⇧7</small></div>";}
     }
-    let choices=button("generationSelect",tr("frame.off"),"0",on?"":"picked")+button("generationSelect",tr("frame.adaptive"),"2",adaptive?"picked":"")+button("generationSelect",tr("frame.double"),"1",on && !adaptive?"picked":"");
-    let hint=adaptive?tr("frame.adaptiveHint"):tr("frame.warning");
+    let choices=graphicsChoice("generationSelect",tr("frame.off"),"0",!on)+graphicsChoice("generationSelect",tr("frame.adaptive"),"2",adaptive)+graphicsChoice("generationSelect",tr("frame.double"),"1",on && !adaptive);
+    let hint=!on?tr("frame.offHint"):adaptive?tr("frame.adaptiveHint"):tr("frame.warning");
     return "<div class='frameGroup'><div class='labRow'><b>"+title+"</b><small>"+esc(when)+"</small></div><div role='group' aria-label='"+title+"' class='labMode frameModes'>"+choices+"</div><p>"+esc(hint)+"</p>"+compare+"</div>";
 }
 fn backgroundPicker(g:&Json):string{
     let on=yes(g,"keepRunning");
     let title=esc(tr("frame.background"));
-    let choices=button("backgroundSelect",tr("frame.default"),"0",on?"":"picked")+button("backgroundSelect",tr("frame.keep"),"1",on?"picked":"");
+    let choices=graphicsChoice("backgroundSelect",tr("frame.default"),"0",!on)+graphicsChoice("backgroundSelect",tr("frame.keep"),"1",on);
     return "<div class='frameGroup'><div class='labRow'><b>"+title+"</b><small>⌘Tab · ⌘⇧Tab</small></div><div role='group' aria-label='"+title+"' class='labMode generationChoices'>"+choices+"</div><p>"+esc(tr("frame.backgroundHint"))+"</p></div>";
 }
 fn generationReport(stats:&Json):string{

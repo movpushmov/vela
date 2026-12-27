@@ -4,6 +4,7 @@ import argparse
 import os
 import shutil
 from architectures import verify_arm64
+from graphics import NATIVE, PE, WINDOWS
 from locales import DIRECTORIES, FILES, validate
 from deps import BASE, DLLS, SPARKLE_LICENSE, STEAMCMD, STEAMCMD_URL, STEAMCMD_ZIP, digest, verify
 
@@ -12,13 +13,32 @@ STATIC = (
     "DXVK-Fence.patch", "DXVK-LICENSE.txt", "DXVK-NOTICE.txt",
 )
 NOTICES = ("LICENSE", "THIRD_PARTY.md")
-LICENSES = ("DXMT.txt", "LGPL-2.1.txt", "Mach9.txt", "Teyra.txt",
+LICENSES = ("DXMT.txt", "Graphics.txt", "LGPL-2.1.txt", "Mach9.txt", "Teyra.txt",
             "Wine.txt", "mtld3d.txt")
 GENERATED = (
     "AppIcon.icns", "VelaRun.exe", "VelaSetup.exe",
     "OriginalDXVK64.dll", "VelaDXVK64.dll", "d3d10core.dll",
 )
-ENGINES = ("wine",)
+ENGINES = ("wine", "TextureLayer")
+GRAPHICS = (*PE, *WINDOWS, *NATIVE)
+
+
+def check_graphics(folder):
+    if not folder.is_dir() or folder.is_symlink():
+        raise SystemExit("Missing graphics layer")
+    expected = {*GRAPHICS, *(str(Path(name).parent) for name in GRAPHICS)}
+    if {p.relative_to(folder).as_posix() for p in folder.rglob("*")} != expected:
+        raise SystemExit("Unexpected graphics layer contents")
+    for name in GRAPHICS:
+        path = folder / name
+        if path.resolve() != path or not path.is_file():
+            raise SystemExit("Invalid graphics layer member")
+        check_paths(path)
+        if name in PE:
+            verify(path, PE[name][1])
+        elif name in WINDOWS:
+            verify(path, WINDOWS[name])
+
 
 
 def copy_file(src, target):
@@ -65,8 +85,12 @@ def header(folder, out):
               "CORE": "d3d10core.dll"}
     if digest(folder / hashes["PATCHED"]) == official[hashes["STOCK"]]:
         raise SystemExit("Expected a separate patched D3D11 build")
+    driver, window = (folder / "TextureLayer" / name for name in NATIVE)
+    window_digest = digest(window) if window.is_file() else ""
     out.write_text("".join(f'#define VELA_{key}_SHA256 @"{digest(folder / name)}"\n'
                            for key, name in hashes.items())
+                   + f'#define VELA_RENDER_SHA256 @"{digest(driver)}"\n'
+                   + f'#define VELA_WINDOW_SHA256 @"{window_digest}"\n'
                    + f'#define VELA_STEAMCMD_URL @"{STEAMCMD_URL}"\n'
                    + f'#define VELA_STEAMCMD_ZIP_SHA256 @"{STEAMCMD_ZIP}"\n'
                    + f'#define VELA_STEAMCMD_SHA256 @"{STEAMCMD}"\n', encoding="ascii")
@@ -125,6 +149,7 @@ def check_app(app):
     for p in app.rglob("*"):
         if p.is_symlink() and (not p.exists() or app.resolve() not in p.resolve().parents):
             raise SystemExit(f"Broken or external link: {p.name}")
+    check_graphics(contents / "Resources/TextureLayer")
     verify_arm64(contents)
     print("Verified release resources, build paths and bundle links")
 
@@ -141,5 +166,13 @@ if __name__ == "__main__":
     else:
         resources = stage / ("Vela Lab.app" if args.lab else "Vela.app") / "Contents/Resources"
         generated = BASE / "build/Vela.app/Contents/Resources" if args.lab else stage / "generated"
+        if args.lab:
+            check_graphics(generated / "TextureLayer")
+            for name in GRAPHICS:
+                part = resources / "TextureLayer" / name
+                if part.resolve() != part:
+                    raise SystemExit("Unexpected link in test resources")
+                part.parent.mkdir(parents=True, exist_ok=True)
+                copy_file(generated / "TextureLayer" / name, part)
         bundle(resources, generated)
         header(resources, stage / "VelaDigests.h")

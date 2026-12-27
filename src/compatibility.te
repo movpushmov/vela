@@ -6,11 +6,14 @@ import {toString} from "std/text";
 
 let profiles:Json=Json.Null;
 let bundled:Json=Json.Null;
-let textures:bool=false;
-export fn textureLab():bool=>textures;
+let graphics:bool=false;
+let isolatedHost:bool=false;
+export fn graphicsLayer():bool=>graphics;
+export fn textureLab():bool=>isolatedHost;
 export fn initProfiles(){
     profiles=decode(os("profiles"));
-    textures=os("textureLab")=="1";
+    graphics=os("graphicsLayer")=="1";
+    isolatedHost=os("textureLab")=="1";
     bundled=decode(os("recommendations"));
 }
 export fn profileError():bool=>yes(profiles,"invalid") || yes(bundled,"invalid");
@@ -31,18 +34,31 @@ fn localProfile(g:&Json):Json {
 export fn recommendation(g:&Json):Json {
     let entry=val(bundled,selector(g));let options=val(entry,"options");
     let meta=val(g,"meta");let api=num(meta,"api");
-    if !options.has("exe") || localProfile(g).has("exe"){return obj();}
+    if !options.has("exe") || localProfile(g).has("exe") || yes(meta,"installer"){return obj();}
     if lower(str(options,"exe"))!=lower(file(str(g,"path"))) || num(entry,"bits")!=num(meta,"bits"){return obj();}
     if api>0 && api!=num(options,"api"){return obj();}
     return entry;
 }
+// Keep existing games on their current drive until the owner explicitly
+// chooses a profile that moves the saves. Bind that choice to the prefix.
+export fn selectedProfile(g:&Json,entry:&Json):bool{
+    let slot=str(val(entry,"options"),"prefix");
+    return slot=="" || textureLab() || str(g,"catalogPrefix")==slot;
+}
+export fn canSelectProfile(g:&Json):bool{
+    if yes(g,"isolated") || str(g,"engine")=="Wine Staging"{return false;}
+    let renderer=str(g,"renderer");
+    return renderer=="" || renderer=="По профилю" || str(g,"engine")=="Mach9 • Metal";
+}
 export fn rule(g:&Json):Json {
     let local=localProfile(g);
     if local.has("exe"){return local;}
-    return val(recommendation(g),"options");
+    let entry=recommendation(g);
+    return selectedProfile(g,entry)?val(entry,"options"):obj();
 }
 export fn textureCandidate(g:&Json):bool {
-    return textures && yes(recommendation(g),"textureLab") && !yes(g,"isolated");
+    let entry=recommendation(g);
+    return graphics && yes(entry,"textureLab") && selectedProfile(g,entry) && !yes(g,"isolated");
 }
 export fn graphicsAPI(g:&Json):int=>rule(g).intOr("api",num(val(g,"meta"),"api"));
 export fn paired(g:&Json):bool=>str(rule(g),"copy")!="";

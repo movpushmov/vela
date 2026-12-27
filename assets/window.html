@@ -148,6 +148,10 @@ main[data-store="Steam"] .source{color:#8cc7ff}main[data-store="Epic Games"] .so
 .tool.labBadge{display:inline-flex;gap:8px;background:#141519bc;border:1px solid #ffffff28;backdrop-filter:blur(16px);border-radius:20px;padding:7px 12px;margin:0 0 12px;font-size:12px;font-weight:590;color:#f3f4f6}
 .tool.labBadge .sf{color:var(--ice);font-size:15px}
 .tool.labBadge:hover{background:#35353a}
+.tool.labBadge.active::after{content:"";height:6px;width:6px;border-radius:50%;background:var(--ice)}
+.graphics{display:grid;gap:18px;min-width:0}
+.graphics .labNote button{margin-top:7px;justify-self:start}
+.graphics button:focus-visible{outline:2px solid var(--fire);outline-offset:2px}
 .labNote{padding:16px;border-radius:14px;background:#ffffff08;border:1px solid var(--line)}
 .labNote b{display:block;color:var(--ice);font-size:13px}
 .labNote p{margin:6px 0 0;line-height:1.5}
@@ -313,6 +317,8 @@ function menu(which,anchor){
   else if(main.ready!=='1'&&main.store)act(msg('action.install'),'install');
   act(main.fav==='1'?msg('game.unstar'):msg('game.star'),'favourite');
   if(main.ready==='1')act(msg('common.openIn')+main.viewer,'folder');
+  const graphics=find('.labBadge');
+  if(graphics)act(graphics.textContent,'graphicsDetails');
   act(msg('action.artwork'),'art');act(msg('action.companions'),'companions');act(msg('menu.advanced'),'settings');line();
   act(msg('action.graph'),'performance');act(msg('action.reports'),'reports');act(msg('menu.overlay'),'overlay');act(msg('game.log'),'log');act(msg('action.lobby'),'lobby');
   line();act(msg('game.chooseExe'),'relocate');act(msg('action.remove'),'forget')
@@ -359,6 +365,9 @@ function draw(area,html){
  if(area==='panel'){document.body.className='panel';area='main'}
  if(area==='reset'){group='';query='';show='all';stars=false;area='main';y=0}
  const focused=area==='main'&&document.activeElement?.id==='find',pos=focused?$('find').selectionStart:0;
+ const previous=area==='sheet'&&find('#sheet [data-graphics]');
+ const top=previous?.closest?.('.modal')?.scrollTop||0;
+ const selectedButton=previous&&previous.contains(document.activeElement)?document.activeElement.dataset:null;
  if(area==='sheet'){closeMenu();if(html)$('toast').replaceChildren()}
  $(area).innerHTML=html;
  if(area==='main'&&$('find')){
@@ -372,6 +381,11 @@ function draw(area,html){
   if(pendingMenu&&pendingMenu.id===id){menu('more',pendingMenu);pendingMenu=null}
  }
  if(area=='sheet'&&html){
+ const graphics=find('#sheet [data-graphics]');
+ if(graphics&&previous&&graphics.dataset.graphics===previous.dataset.graphics){
+   graphics.closest('.modal').scrollTop=top;
+   if(selectedButton)Array.from(graphics.querySelectorAll('button')).find(b=>b.dataset.act===selectedButton.act&&b.dataset.v===selectedButton.v)?.focus({preventScroll:true})
+ }
  if(find('#sheet .performance')){chartMode='fps';chart()}
  const s=$(area),engine=s.querySelector('[name=engine]'),renderer=s.querySelector('[name=renderer]');
  const automatic=s.querySelector('[name=automatic]'),advanced=s.querySelector('#advanced');

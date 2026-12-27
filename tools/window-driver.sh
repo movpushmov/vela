@@ -13,11 +13,17 @@ cd "$0:A:h:h"
 repo=$PWD
 runtime="$base/Contents/Resources/wine/lib/wine/aarch64-unix"
 revision=ba2c1c0c41e0c9d615c69dd25456b592c42849b7
-[[ "$(git -C "$upstream" rev-parse HEAD)" == $revision && ! -e "$work" && ! -L "$work" ]]
+[[ ! -e "$work" && ! -L "$work" ]]
 [[ "$(shasum -a 256 "$runtime/winemac.so" | cut -d' ' -f1)" == 42ffb15838e4657eb2d0a7457f12c9bf3f1c958ef7051d2e21c8dc9ab5fea4a9 ]]
 codesign --verify --deep --strict "$base/Contents/Resources/wine/wine.app"
-mkdir -p "$work/source" "$work/obj" "$work/include"
-git -C "$upstream" archive "$revision" include dlls/winemac.drv COPYING.LIB LICENSE | tar -x -C "$work/source"
+mkdir -p "$work/obj" "$work/include"
+if [[ "$1" == --cached ]]; then
+    python3 -B tools/graphics.py --unpack winemac --output "$work/source"
+else
+    [[ "$(git -C "$upstream" rev-parse HEAD)" == "$revision" ]]
+    mkdir "$work/source"
+    git -C "$upstream" archive "$revision" include dlls/winemac.drv COPYING.LIB LICENSE | tar -x -C "$work/source"
+fi
 (cd "$work/source" && patch --batch -p1 < "$repo/assets/winemac-background.patch")
 headers="$work/source/include"
 src="$work/source/dlls/winemac.drv"

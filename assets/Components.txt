@@ -1,4 +1,4 @@
-Vela 2.8.1 for macOS on Apple silicon
+Vela 2.9.0 for macOS on Apple silicon
 Copyright (c) 2026 movpushmov
 
 LICENSE covers Vela. See THIRD_PARTY.md and licenses/ for component credits.
@@ -7,6 +7,14 @@ tools/deps.py pins download URLs and SHA-256 digests in the source tree.
 Mach9 0.8.1, including Wine, FEX, DXMT, mtld3d, Mesa and vkd3d-proton
 https://github.com/athei/mach9/releases/tag/v0.8.1
 See wine/wine.app/Contents/SharedSupport/wine/share/licenses/SOURCES.md
+
+Optional graphics drivers built by Vela from the following sources
+mtld3d 0.19.1 by Alexander Theissen, with Vela texture and frame processing
+https://github.com/athei/mtld3d/tree/19efe9cec6632602e7e5a94e6f2ac409082988fa
+Wine macOS driver by the Wine developers, with Vela background and input handling
+https://github.com/athei/wine/tree/ba2c1c0c41e0c9d615c69dd25456b592c42849b7
+See licenses/mtld3d.txt, licenses/Graphics.txt, licenses/Wine.txt and licenses/LGPL-2.1.txt.
+The Vela source archive includes both patches, native additions and build scripts.
 
 DXVK-macOS 1.10.3 by Gcenx, based on DXVK by Philip Rebohle and contributors
 DXVK-LICENSE.txt, DXVK-NOTICE.txt and DXVK-Fence.patch accompany the modified D3D11 build.

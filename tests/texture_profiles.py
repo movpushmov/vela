@@ -1,4 +1,4 @@
-"""Verify an isolated Vela MetalFX host without running any Windows software."""
+"""Audit graphics launch plans in isolated QA hosts without running Windows software."""
 from pathlib import Path
 import json
 import plistlib
@@ -11,8 +11,10 @@ if len(sys.argv)<2 or set(sys.argv[2:]) - {"--require-model", "--require-spatial
     raise SystemExit("Usage: python3 tests/texture_profiles.py App.app [--require-model] [--require-spatial] [--require-window]")
 source = Path(sys.argv[1]).resolve(strict=True)
 info = plistlib.loads((source / "Contents/Info.plist").read_bytes())
-assert info["CFBundleIdentifier"] == "local.vela.metalfx"
-assert info.get("SUEnableAutomaticChecks") is False
+assert info["CFBundleIdentifier"] in {"local.vela.metalfx", "local.vela.teyra.lab"}
+standalone = info["CFBundleIdentifier"] == "local.vela.metalfx"
+if standalone:
+    assert info.get("SUEnableAutomaticChecks") is False
 assert not set(info).intersection({"CFBundleDocumentTypes", "CFBundleURLTypes", "NSServices"})
 with tempfile.TemporaryDirectory() as folder:
     trial = Path(folder).resolve()
@@ -20,7 +22,7 @@ with tempfile.TemporaryDirectory() as folder:
     # Copy only the planning host and resources. No renderer or Wine is executed.
     shutil.copytree(source, app, symlinks=True, ignore=shutil.ignore_patterns("wine"))
     res = app / "Contents/Resources"
-    root = trial / "Test Data/Library/Application Support/Vela"
+    root = trial / ("Test Data" if standalone else "Lab") / "Library/Application Support/Vela"
     games = root / "Games/Test"
     games.mkdir(parents=True)
     path = root / "Library-v2.json"
@@ -48,22 +50,71 @@ with tempfile.TemporaryDirectory() as folder:
                     "VELA_TEXTURE_FOCUS", "VELA_TEXTURE_GAME"}.intersection(plan["env"])
         assert ";d3d9=n" not in plan["env"].get("WINEDLLOVERRIDES", "")
 
+    if not standalone:
+        # Updating the app must not silently move an existing game's saves.
+        # Missing, malformed and stale choices all keep the saved drive.
+        for slot in (None, "", True, "Another", "../Prototype"):
+            previous = dict(card, keepRunning=True, frameGeneration=True)
+            if slot is not None:
+                previous["catalogPrefix"] = slot
+            state["games"] = [previous]
+            old = audit()
+            ordinary(old)
+            assert old["prefix"] == bottle["path"] and "profilePrefix" not in old
+            assert old["args"] == [str(exe)] and "WINENCPU" not in old["env"]
+        card["catalogPrefix"] = "Prototype"
+        state["games"] = [card]
     spec = audit()
     assert spec["backend"] == "mtld3d"
     assert spec["prefix"] == str(root / "Bottles/Prototype")
     assert spec["args"] == [str(helper), "4", "display", exe.name]
     assert spec["windows"] == "win7" and spec["env"]["WINEMSYNC"] == "1"
-    with_model = "VELA_TEXTURE_DIR" in spec["env"]
+    # A ready Apple model alone must never attach a replacement D3D9 DLL.
+    ordinary(spec)
+    assert ";d3d9=" not in spec["env"]["WINEDLLOVERRIDES"]
+    assert not (root / "TextureLab").exists() and not (root / "Bottles").exists()
+    assert "MTLD3D_CONFIG" not in spec["env"]
+    mode = root / "TextureLab/fixture/mode"
+    mode.parent.mkdir(parents=True)
+    for invalid in ("", "true", "01", "1\n", "1"*32):
+        mode.write_text(invalid)
+        assert audit() == spec
+    mode.write_text("1")
+    enhanced = audit()
+    with_model = "VELA_TEXTURE_DIR" in enhanced["env"]
     if "--require-model" in sys.argv:
         assert with_model, "Apple image model not ready"
     if with_model:
-        assert spec["env"]["VELA_TEXTURE_DIR"] == str(root / "TextureLab/fixture")
-        assert spec["env"]["WINEDLLPATH"] == str(res / "TextureLayer")
-        assert spec["env"]["WINEDLLOVERRIDES"].endswith(";d3d9=n")
+        assert enhanced["env"]["VELA_TEXTURE_DIR"] == str(mode.parent)
+        assert enhanced["env"]["WINEDLLPATH"] == str(res / "TextureLayer")
+        assert enhanced["env"]["WINEDLLOVERRIDES"].endswith(";d3d9=n")
+        assert "VELA_TEXTURE_FRAMES_ONLY" not in enhanced["env"]
     else:
-        ordinary(spec)
-    assert not (root / "TextureLab").exists() and not (root / "Bottles").exists()
-    assert "MTLD3D_CONFIG" not in spec["env"]
+        assert enhanced == spec
+    # A normal temporary folder can have two equivalent system spellings.
+    # A link inside the library must never grant access to another game's mode.
+    other = mode.parent.with_name("other")
+    mode.parent.rename(other)
+    mode.parent.symlink_to(other, target_is_directory=True)
+    assert audit() == spec
+    mode.parent.unlink()
+    other.rename(mode.parent)
+    state["games"] = [dict(card, frameGeneration=True, frameAdaptive=True)]
+    mixed = audit()["env"]
+    assert mixed["VELA_TEXTURE_INTERPOLATE"] == "2"
+    assert ("VELA_TEXTURE_FRAMES_ONLY" in mixed) != with_model
+    # Hide the private renderer in this disposable copy only. No opt-in
+    # may cause a stock launch to point at a missing override.
+    renderer = res / "TextureLayer/aarch64-unix/mtld3d.so"
+    assert renderer.is_file() and renderer.resolve() == renderer
+    renderer.rename(renderer.with_suffix(".off"))
+    ordinary(audit())
+    renderer.with_suffix(".off").rename(renderer)
+    state["games"] = [dict(card, id="second")]
+    ordinary(audit())
+    state["games"] = [card]
+    mode.write_text("0")
+    assert audit() == spec
     def config(**changes):
         state["games"] = [dict(card, **changes)]
         return audit()["env"].get("MTLD3D_CONFIG")
@@ -83,8 +134,10 @@ with tempfile.TemporaryDirectory() as folder:
         assert focus["VELA_TEXTURE_FOCUS"] == "keep"
         assert focus["VELA_TEXTURE_GAME"] == exe.name.lower()
         assert focus["WINEDLLPATH"] == str(res / "TextureLayer")
+        assert focus["VELA_TEXTURE_FRAMES_ONLY"] == "1"
         assert "VELA_TEXTURE_INTERPOLATE" not in focus
         # Packaging is optional. A partial driver must not create a hidden window.
+        assert driver.resolve() == driver
         driver.rename(driver.with_suffix(".off"))
         assert "VELA_TEXTURE_FOCUS" not in audit()["env"]
         driver.with_suffix(".off").rename(driver)
@@ -99,7 +152,7 @@ with tempfile.TemporaryDirectory() as folder:
     gen = audit()["env"]
     assert gen["VELA_TEXTURE_INTERPOLATE"]=="1"
     assert ("VELA_TEXTURE_FOCUS" in gen) == window
-    assert ("VELA_TEXTURE_FRAMES_ONLY" in gen) != with_model
+    assert gen["VELA_TEXTURE_FRAMES_ONLY"] == "1"
     assert gen["MTLD3D_CONFIG"]=="present.maxFrameLatency=2"
     assert config(frameAdaptive=True) is None
     assert "VELA_TEXTURE_INTERPOLATE" not in audit()["env"]
@@ -136,10 +189,10 @@ with tempfile.TemporaryDirectory() as folder:
     state["games"] = [card]
     for prop in (dict(engine="Wine Staging"), dict(isolated=True),
                  dict(renderer="OpenGL"), dict(meta=dict(bits=64, api=9)),
-                 dict(meta=dict(bits=32, api=11))):
+                 dict(meta=dict(bits=32, api=11)), dict(meta=dict(bits=32, api=9, installer=True))):
         state["games"] = [dict(card, keepRunning=True, frameGeneration=True, **prop)]
         ordinary(audit())
-    state["games"] = [card]
+    state["games"] = [dict(card, keepRunning=True, frameGeneration=True)]
     # A card with stale 32-bit metadata must never attach the 32-bit layer to a 64-bit PE.
     shutil.copyfile(res / "VelaSetup.exe", exe)
     ordinary(audit())
@@ -148,7 +201,12 @@ with tempfile.TemporaryDirectory() as folder:
         alt.parent.mkdir(exist_ok=True)
         shutil.copyfile(helper, alt)
         state["games"] = [dict(card, frameGeneration=True, path=str(alt))]
-        ordinary(audit())
+        result = audit()
+        if standalone or alt.name != exe.name:
+            ordinary(result)
+        else:
+            assert result["env"]["VELA_TEXTURE_INTERPOLATE"] == "1"
+            assert result["prefix"] == spec["prefix"] and result["exe"] == str(alt)
     for aid, matched in [("10150", True), ("10180", False), ("123", False)]:
         ref = dict(source="Steam", appID=aid, available=True)
         state["games"] = [dict(card, keepRunning=True, frameGeneration=True, store=ref, renderScale=75)]

@@ -5,7 +5,7 @@ import re
 import subprocess
 
 from deps import digest
-from releases import DIST, REPO, RELEASES, VERSION, choose_version, expected_assets, require
+from releases import DIST, REPO, RELEASES, VERSION, choose_version, dmg_name, expected_assets, require
 
 
 def gh(*args):
@@ -24,6 +24,8 @@ def check_request(env):
     version = env["VELA_VERSION"]
     require(VERSION.fullmatch(version) and re.fullmatch("[0-9a-f]{40}", env["GITHUB_SHA"]),
             "Invalid release parameters")
+    require(re.fullmatch("[0-9a-f]{64}", env.get("VELA_DMG_SHA256", "")),
+            "Missing verified installer digest")
     return version
 
 
@@ -49,9 +51,14 @@ def publish():
             "This version already has a draft or release. Review it before proceeding.")
     paths = sorted(DIST / name for name in expected_assets(version) | {"SHA256SUMS"})
     checksums = {path.name: "sha256:" + digest(path) for path in paths}
-    notes = ("For Apple silicon on macOS 27 or later. Download the macOS arm64 ZIP, extract "
-             "Vela.app and move it to Applications. This build is locally signed and has no "
-             "Apple notarization. Vela verifies its updates with Sparkle. "
+    require(checksums[dmg_name(version)] == "sha256:" + os.environ["VELA_DMG_SHA256"],
+            "Installer changed after verification")
+    notes = (f"**[Download Vela for Apple silicon]({RELEASES}/download/{tag}/{dmg_name(version)})** "
+             "· macOS 27 or later\n\n"
+             "Open the DMG, drag **Vela** to **Applications**, then eject the disk image. "
+             "If you already have Vela, choose **Vela → Check for Updates…**. "
+             "Sparkle downloads and verifies the macOS arm64 ZIP.\n\n"
+             "This build uses ad hoc signing and has no Apple notarization. "
              f"[Third-party notices](https://github.com/{REPO}/blob/{tag}/THIRD_PARTY.md).")
     # An interrupted upload must never become the feed seen by existing clients.
     draft = api("releases", "--method", "POST", "-f", f"tag_name={tag}", "-f",

@@ -65,12 +65,16 @@ def app_name(version):
     return f"Vela-{version}-macOS-arm64.zip"
 
 
+def dmg_name(version):
+    return f"Vela-{version}-macOS-arm64.dmg"
+
+
 def source_name(version):
     return f"Vela-{version}-source.zip"
 
 
 def expected_assets(version):
-    return {app_name(version), source_name(version), "appcast.xml", "Mach9-SOURCES.md"}
+    return {app_name(version), dmg_name(version), source_name(version), "appcast.xml", "Mach9-SOURCES.md"}
 
 
 def output(key, value):
@@ -123,19 +127,71 @@ def verify_plist(info, version):
             and info["SUSendProfileInfo"] is False, "Invalid Sparkle settings")
 
 
+def bundle_contents(app):
+    """Compare the complete payload including executable bits and framework links."""
+    require(app.is_dir() and not app.is_symlink(), "Missing Vela.app")
+    files = {}
+    for path in app.rglob("*"):
+        name = path.relative_to(app)
+        if path.is_symlink():
+            files[name] = ("link", os.readlink(path))
+        elif path.is_file():
+            files[name] = ("file", path.stat().st_mode & 0o7111, digest(path))
+        else:
+            require(path.is_dir(), "Unsupported entry in Vela.app")
+            files[name] = ("directory",)
+    return files
+
+
+def test_app(app, expected):
+    require(bundle_contents(app) == expected, "Packaged Vela.app differs from the signed build")
+    subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
+    subprocess.run([str(app / "Contents/MacOS/Vela"), "--self-test"], check=True)
+
+
+def check_layout(folder):
+    require({p.name for p in folder.iterdir()} == {"Vela.app", "Applications"},
+            "Unexpected installer contents")
+    link = folder / "Applications"
+    require(link.is_symlink() and os.readlink(link) == "/Applications", "Invalid Applications shortcut")
+
+
+def create_installer(stage, image, mount, expected):
+    # Use the verified ZIP extraction so the installer and Sparkle ship the same app.
+    (stage / "Applications").symlink_to("/Applications")
+    check_layout(stage)
+    subprocess.run(["diskutil", "image", "create", "from", "--format", "UDZO", "--volumeName",
+                    "Vela", str(stage), str(image)], check=True)
+    subprocess.run(["hdiutil", "verify", "-quiet", str(image)], check=True)
+    subprocess.run(["diskutil", "image", "attach", "--readOnly", "--nobrowse", "--mountPoint",
+                    str(mount), str(image)], check=True)
+    try:
+        require(os.path.ismount(mount) and os.statvfs(mount).f_flag & os.ST_RDONLY,
+                "Installer did not mount read-only")
+        check_layout(mount)
+        test_app(mount / "Vela.app", expected)
+    finally:
+        subprocess.run(["diskutil", "eject", str(mount)], check=True)
+
+
 def package(version):
     app = PROJECT / "build/Vela.app"
     verify_plist(plistlib.loads((app / "Contents/Info.plist").read_bytes()), version)
     target = DIST / app_name(version)
-    require(not target.exists(), "Release ZIP already exists")
+    image = DIST / dmg_name(version)
+    require(all(not p.exists() and not p.is_symlink() for p in (target, image, DIST / "Mach9-SOURCES.md")),
+            "Release files already exist")
+    expected = bundle_contents(app)
     subprocess.run(["ditto", "-c", "-k", "--keepParent", "--norsrc", "--noextattr",
                     "--noacl", "--noqtn", str(app), str(target)], check=True)
-    # Test the archive's symlinks, code signature and executable after extraction.
     with tempfile.TemporaryDirectory() as tmp:
-        subprocess.run(["ditto", "-x", "-k", str(target), tmp], check=True)
-        restored = Path(tmp) / "Vela.app"
-        subprocess.run(["codesign", "--verify", "--deep", "--strict", str(restored)], check=True)
-        subprocess.run([str(restored / "Contents/MacOS/Vela"), "--self-test"], check=True)
+        stage = Path(tmp) / "installer"
+        subprocess.run(["ditto", "-x", "-k", str(target), str(stage)], check=True)
+        test_app(stage / "Vela.app", expected)
+        create_installer(stage, image, Path(tmp) / "mounted", expected)
+    # The Linux publisher cannot mount APFS. Pass the exact tested digest separately
+    # from the artifact so replacing the DMG together with its checksums also fails.
+    output("dmg_sha256", digest(image))
     sources = app / "Contents/Resources/wine/share/licenses/SOURCES.md"
     shutil.copyfile(sources, DIST / "Mach9-SOURCES.md")
 
@@ -157,7 +213,7 @@ def sign(version, key):
         tool = signing_tools(root)
         updates = root / "updates"
         updates.mkdir()
-        # Give Sparkle one app archive only, never the source archive.
+        # Only the app ZIP belongs in Sparkle, even when the DMG shares its version.
         shutil.copyfile(DIST / app_name(version), updates / app_name(version))
         subprocess.run([str(tool), "--ed-key-file", "-", "--maximum-deltas", "0",
                         "--maximum-versions", "1", "--download-url-prefix",
@@ -217,6 +273,9 @@ def verify(version):
     require({p.name for p in DIST.iterdir()} == names and all(
         p.is_file() and not p.is_symlink() for p in DIST.iterdir()), "Unexpected release assets")
     require((DIST / "SHA256SUMS").read_text() == checksums(version), "Release checksum mismatch")
+    image = DIST / dmg_name(version)
+    if os.getenv("GITHUB_ACTIONS") or "VELA_DMG_SHA256" in os.environ:
+        require(digest(image) == os.getenv("VELA_DMG_SHA256"), "Installer differs from the tested DMG")
     xml, signature = feed_signature((DIST / "appcast.xml").read_bytes())
     with tempfile.TemporaryDirectory() as tmp:
         payload = Path(tmp) / "payload.xml"
@@ -232,10 +291,12 @@ def verify(version):
         expected = stamped_sources(version, source.read_sources())
         require(all(src.read("Vela/" + name) == data for name, data in expected.items()),
                 "Release sources do not match this commit")
+        require(a.read("Vela.app/Contents/Resources/wine/share/licenses/SOURCES.md") ==
+                (DIST / "Mach9-SOURCES.md").read_bytes(), "Mach9 source notice differs from the app")
         info = a.read("Vela.app/Contents/Info.plist")
         require(info == src.read("Vela/Info.plist"), "App and source plists differ")
         verify_plist(plistlib.loads(info), version)
-    print(f"Verified feed, update, source and SHA-256 checksums for Vela {version}")
+    print(f"Verified Sparkle feed, update ZIP, installer DMG, source and SHA-256 checksums for Vela {version}")
 
 
 if __name__ == "__main__":

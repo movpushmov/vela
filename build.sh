@@ -16,7 +16,7 @@ if (( ${$(sw_vers -productVersion)%%.*} < 27 )); then
   echo "The bundled Mach9 engine requires macOS 27 or later." >&2
   exit 1
 fi
-for program in python3 xcrun iconutil codesign curl patch meson ninja glslangValidator \
+for program in python3 xcrun iconutil codesign curl patch meson ninja glslangValidator git cargo rustup x86_64-w64-mingw32-widl \
     i686-w64-mingw32-gcc x86_64-w64-mingw32-{gcc,g++,strip,ar,windres}; do
   if ! command -v "$program" >/dev/null; then
     echo "Missing tool: $program. See the build instructions in README.md." >&2
@@ -45,6 +45,7 @@ mkdir -p "$c/MacOS" "$c/Resources" "$c/Frameworks" "$stage/Vela.iconset"
 cp -X Info.plist "$c/"
 tools/engines.sh "$stage"
 tools/runtime.sh "$stage"
+python3 -B tools/graphics.py --assemble "$stage"
 mkdir -p "$stage/generated/licenses"
 tar -xJf packages/Sparkle-2.11.1.tar.xz -C "$stage" ./Sparkle.framework ./LICENSE
 mv "$stage/Sparkle.framework" "$c/Frameworks/"
@@ -57,6 +58,7 @@ python3 -B tools/resources.py "$stage"
 
 xcrun clang -O2 -target arm64-apple-macosx27.0 -dynamiclib -fobjc-arc -fblocks \
     -Wno-incompatible-pointer-types -I"$stage" -framework AppKit -framework UniformTypeIdentifiers \
+    -framework VideoToolbox -framework Metal -framework MetalFX \
     -framework Carbon -framework WebKit -framework ImageIO -F"$c/Frameworks" -framework Sparkle \
     -Wl,-rpath,@loader_path -install_name @rpath/VelaPlatform.dylib \
     native/Platform.m -o "$c/Frameworks/VelaPlatform.dylib"

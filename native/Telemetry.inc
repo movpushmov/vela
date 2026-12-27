@@ -56,7 +56,6 @@ static void drawHudText(Str text){
     [fpsPanel setFrame:NSMakeRect(code%2?NSMaxX(r)-width-20:r.origin.x+20,code>=2?r.origin.y+20:NSMaxY(r)-57,width,37) display:NO];
     fpsText.frame=NSMakeRect(0,8,width,21);[fpsPanel orderFrontRegardless];
 }
-#ifdef VELA_TEXTURE_LAB
 // Let the user see the change even with a high-frequency FPS readout.
 // An older dismissal can never hide a newer mode change or another game.
 static uint64_t labToast;
@@ -70,19 +69,15 @@ static void textureToast(Str text){
         labToast=0;drawHudText(labReadout);
     });
 }
-#endif
 static void hudText(Str text){
-#ifdef VELA_TEXTURE_LAB
     labReadout=[text copy];
     if(labToast)return;
-#endif
     drawHudText(text);
 }
 static void sample(Run *s,Dict point){
     if(s.finished||[point[@"duration"]doubleValue]<=0)return;
     double now=NSDate.date.timeIntervalSince1970;
     if([point[@"time"]doubleValue]<=[s.samples.lastObject[@"time"]doubleValue])return;
-#ifdef VELA_TEXTURE_LAB
     if (s.spec[@"env"][@"VELA_TEXTURE_INTERPOLATE"] || s.spec[@"env"][@"VELA_TEXTURE_FOCUS"]) {
         // A fresh rolling window of drawable timestamps supplements the
         // host trace. Never derive either number by multiplying a rate.
@@ -109,7 +104,6 @@ static void sample(Run *s,Dict point){
             point=sample;
         }
     }
-#endif
     [s.samples addObject:point];s.received=now;
     double cutoff=s.recording?MIN(s.recording.timeIntervalSince1970,now-63):now-63;
     while(s.samples.count&&([s.samples.firstObject[@"time"]doubleValue]<cutoff||s.samples.count>1200))[s.samples removeObjectAtIndex:0];
@@ -206,7 +200,6 @@ static void attach(Run *s,int pid){
     emit(@{@"kind":@"attached",@"v":s.key,@"pid":@(pid)});
     if([s.spec[@"measure"]boolValue])startTrace(s);
 }
-#ifdef VELA_TEXTURE_LAB
 static Str compareMode(Run *s) {
     if (!s || s.finished || s.pid<=1 || !s.spec[@"env"][@"VELA_TEXTURE_INTERPOLATE"]) return @"";
     Str folder=textureFolder(s.key);
@@ -231,7 +224,6 @@ static BOOL compareFrames(Run *s) {
     Str restore=s.resumeFrameMode ?: s.spec[@"env"][@"VELA_TEXTURE_INTERPOLATE"];
     return liveFrameMode(s,[mode isEqual:@"original"]?restore:@"0");
 }
-#endif
 static EventHotKeyRef hot[8];
 static EventHandlerRef handler;
 static NSTimer *watch;
@@ -247,7 +239,6 @@ static void requestPanel(void){
 }
 static OSStatus hotEvent(EventHandlerCallRef call,EventRef event,void*unused){
     EventHotKeyID k={};if(GetEventParameter(event,kEventParamDirectObject,typeEventHotKeyID,NULL,sizeof k,NULL,&k)||k.signature!=0x56454c41||!front||NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier!=front.pid)return eventNotHandledErr;
-#ifdef VELA_TEXTURE_LAB
     if(k.id==7 && front.spec[@"env"][@"VELA_TEXTURE_INTERPOLATE"]){
         if(!compareFrames(front))notice(L(@"frame.compareError"));
         return noErr;
@@ -260,15 +251,12 @@ static OSStatus hotEvent(EventHandlerCallRef call,EventRef event,void*unused){
         }
         return noErr;
     }
-#endif
     if(k.id==0||k.id==5)requestPanel();
     else emit(@{@"kind":@"hudKey",@"v":front.key,@"key":@(k.id),@"recording":@(front.recording!=nil)});
     return noErr;
 }
 static void unbind(void){
-#ifdef VELA_TEXTURE_LAB
     labToast=0;labReadout=nil;
-#endif
     for(unsigned i=0;i<sizeof(hot)/sizeof(hot[0]);i++){if(hot[i])UnregisterEventHotKey(hot[i]);hot[i]=NULL;}
     hidePanel();[fpsPanel orderOut:nil];
 }
@@ -288,7 +276,6 @@ static void refreshFront(void){
         if(i==5&&hot[0])break;
         RegisterEventHotKey(keys[i],controlKey|shiftKey,(EventHotKeyID){0x56454c41,(UInt32)i},GetApplicationEventTarget(),0,&hot[i]);
     }
-#ifdef VELA_TEXTURE_LAB
     if(front.spec[@"env"][@"VELA_TEXTURE_INTERPOLATE"]){
         RegisterEventHotKey(kVK_ANSI_7,controlKey|shiftKey,(EventHotKeyID){0x56454c41,7},GetApplicationEventTarget(),0,&hot[7]);
         if(!hot[7])notice(L(@"frame.compareConflict"));
@@ -297,7 +284,6 @@ static void refreshFront(void){
         RegisterEventHotKey(kVK_ANSI_6,controlKey|shiftKey,(EventHotKeyID){0x56454c41,6},GetApplicationEventTarget(),0,&hot[6]);
         if(!hot[6])notice(L(@"texture.conflict"));
     }
-#endif
     shortcut=hot[0]?@"⌃⇧V":hot[5]?@"⌃⇧5":@"";
     if(!hot[0]){notice(hot[5]?L(@"overlay.fallback"):L(@"overlay.conflict"));}
     emit(@{@"kind":@"front",@"v":front.key,@"shortcut":shortcut});

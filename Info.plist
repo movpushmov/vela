@@ -57,9 +57,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.8.1</string>
+	<string>2.9.0</string>
 	<key>CFBundleVersion</key>
-	<string>208.1</string>
+	<string>209.0</string>
 	<key>SUFeedURL</key>
 	<string>https://github.com/movpushmov/vela/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>

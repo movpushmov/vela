@@ -1,10 +1,12 @@
 // Does not use the real library, prefixes or application defaults.
 #ifdef VELA_TEST
 #include "../tests/UpgradeChecks.inc"
+#include "../tests/GraphicsChecks.inc"
 #endif
 static Str verifyPlatform(void){
 #ifdef VELA_TEST
     if([NSProcessInfo.processInfo.arguments containsObject:@"--check-upgrade"])return verifyUpgrade();
+    if([NSProcessInfo.processInfo.arguments containsObject:@"--check-graphics"])return checkGraphicsPrefix();
 #endif
     if(![systemLanguageFrom(@[@"fr-FR",@"ru-RU",@"en"]) isEqual:@"ru"]||
        ![systemLanguageFrom(@[@"EN_GB",@"ru"]) isEqual:@"en"]||
@@ -19,10 +21,10 @@ static Str verifyPlatform(void){
     Dict manifest=decodeData(limited(join(res(),@"Compatibility.json"),1048576));
     Dict catalogIndex=parseRecommendations(manifest);
     if(!catalogIndex.count)return @"Bundled profiles";
-#ifdef VELA_TEXTURE_LAB
-    if(![catalogIndex isEqual:recommendations()])return @"Lab profile activation";
-#else
-    if(recommendations().count)return @"Lab profile isolation";
+    if(![catalogIndex isEqual:recommendations()])return @"Profile activation";
+    if(!rendererAvailable())return @"Graphics driver integrity";
+#ifndef VELA_TEXTURE_LAB
+    if(!windowLayerAvailable())return @"Window driver integrity";
 #endif
     Dict example=[manifest[@"entries"] firstObject];
     NSMutableDictionary *items=[manifest mutableCopy];

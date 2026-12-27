@@ -34,8 +34,8 @@
       "bits": 32,
       "confidence": "suggested",
       "description": {
-        "en": "Keeps the Steam environment. The texture trial requires a separate local copy.",
-        "ru": "Сохраняет среду Steam. Для теста текстур нужна отдельная локальная копия."
+        "en": "Keeps the Steam environment. Texture enhancement requires a separate local copy.",
+        "ru": "Сохраняет среду Steam. Для улучшения текстур нужна отдельная локальная копия."
       },
       "options": {
         "exe": "prototypef.exe",

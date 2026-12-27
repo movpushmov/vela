@@ -18,11 +18,22 @@ static BOOL previewRequested(void) {
     NSArray *args=NSProcessInfo.processInfo.arguments;
     return args.count==2 && [args.lastObject isEqual:@"--preview-lab"];
 }
+#else
+static BOOL previewRequested(void) {return NO;}
 #endif
 static Str home(void){
 #ifdef VELA_TEXTURE_LAB
     return [NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"Test Data"];
 #elif defined(VELA_TEST)
+    if([NSProcessInfo.processInfo.arguments containsObject:@"--check-graphics"]){
+        static Str root;
+        static dispatch_once_t once;
+        dispatch_once(&once,^{
+            root=[NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent stringByAppendingPathComponent:
+                  [@"Graphics-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+        });
+        return root;
+    }
     if([NSProcessInfo.processInfo.arguments containsObject:@"--check-locale"])return [NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"LocaleLab"];
     if([NSProcessInfo.processInfo.arguments containsObject:@"--check-panels"]||[NSProcessInfo.processInfo.arguments containsObject:@"--check-install"])return [NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"InstallerLab"];
     if([NSProcessInfo.processInfo.arguments containsObject:@"--auto-lab"]&&[NSProcessInfo.processInfo.arguments containsObject:@"--check-runtime"])return [NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"AutoLab"];
@@ -403,6 +414,17 @@ static Str runOp(Str op,Str a,Str b){
     OP("recommendations")return encode(recommendations());
 #ifdef VELA_TEXTURE_LAB
     OP("textureLab")return @"1";
+#else
+    OP("textureLab")return @"0";
+#endif
+    OP("graphicsLayer")return rendererAvailable()?@"1":@"0";
+    OP("textureStatus")return textureStatus();
+    OP("downloadTextureModel"){downloadTextureModel();return @"";}
+    OP("textureLive"){
+        Run *s=jobs[a];
+        return s && !s.finished && s.spec[@"env"][@"VELA_TEXTURE_DIR"] &&
+            !s.spec[@"env"][@"VELA_TEXTURE_FRAMES_ONLY"]?@"1":@"0";
+    }
     OP("windowLayer")return windowLayerAvailable()?@"1":@"0";
     OP("labPreview")return previewRequested()?@"1":@"0";
     OP("spatialAvailable")return spatialAvailable()?@"1":@"0";
@@ -413,9 +435,6 @@ static Str runOp(Str op,Str a,Str b){
     OP("textureMode")return textureMode(a)?@"1":@"0";
     OP("textureSet")return setTextureMode(a,[b isEqual:@"1"])?@"1":@"0";
     OP("textureStats")return textureStats(a,jobs[a].started);
-#else
-    OP("textureLab")return @"0";
-#endif
     OP("completeCopy")return completeCopy(a,json(b))?@"1":@"0";
     OP("desktop")return encode(currentDesktop());
     OP("canStage")return canStageDXVK(a)?@"1":@"0";

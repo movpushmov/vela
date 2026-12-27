@@ -1,15 +1,14 @@
-# Vela MetalFX
+# Graphics and compatibility in Vela
 
-A local, opt-in experiment for Apple silicon on macOS 27. Build it as a separate app.
-Its library, diagnostic logs, test environments and image cache live under the
-**Test Data** directory next to the app. Keep the app beside that directory.
-Do not publish either the library or the comparison captures. They contain local
-paths, saves and game assets. The public sources contain no game data.
+Vela 2.9 includes the compatibility catalog, MetalFX Spatial, on-device texture
+enhancement, frame generation and an optional background mode. Open **Graphics**
+above a supported game's title. Settings apply to that game. Vela leaves image
+quality, frame generation and window behavior at their defaults until you opt in.
 
 ### Scope
 
-The standard Vela build ignores the bundled recommendations. The MetalFX experiment additionally
-indexes [Compatibility.json](../assets/Compatibility.json) once per session.
+The app indexes the bundled [catalog](../assets/Compatibility.json) at startup.
+
 A local override in the library directory takes precedence. Entries match the
 executable filename and architecture. Store entries also need the matching
 store and product ID. A conflicting known graphics API rejects a match.
@@ -24,8 +23,11 @@ Only a tested, explicitly opted-in, local 32-bit Direct3D 9 profile with its own
 Metal environment can use the texture layer. The initial pilot is Prototype.
 Store clients, multiplayer profiles and unrecognized games receive no layer.
 A shared executable name alone cannot establish edition or game version.
-Keep experiments in disposable copies. Do not add scripts, install locations,
-account information, game resources or save data to the catalog.
+Newly imported portable games can use the dedicated profile straight away.
+An existing library card keeps its original environment until you select
+**Use separate environment**. Each environment keeps its own saves. Close the
+game and choose **Use library environment** to return to the original saves.
+Keep installation paths, user data, game resources and scripts out of the catalog.
 
 ### Spatial upscaling
 
@@ -79,10 +81,9 @@ the render target. The driver then uses ordinary filtering. If the monitor
 configuration changes or the game starts in a small window, restore the
 target display, relaunch in full screen and verify the session row again.
 
-Keep the Lab and its test files together. macOS can ask for folder access
-when the Lab is in a protected location or after replacing a local build.
-The comparison images and timing data are local test outputs and are
-excluded from source packages.
+The [website](https://movpushmov.dev/vela/en/#graphics) compares a matched
+pair of in-game captures. Raw capture sets, libraries, timing logs and private
+test environments stay out of the source archive.
 
 ### Frame generation
 
@@ -142,16 +143,20 @@ A fully covered window can still stop presenting. Use the separate preview
 for measurements. Turning this option off restores ordinary focus behavior.
 
 The first opt-in uses two matching copies of the Windows driver under the name
-winevela.drv in the private Lab prefix. Wine selects the driver through its
+`winevela.drv` in the dedicated game environment. Wine selects the driver through its
 Graphics preference with the built-in Mac driver as fallback. Vela refuses a
 busy prefix or an existing custom choice. The change is scoped to this prefix.
-No system key bindings, global input filters or macOS display settings change.
+On the next launch with background mode off, Vela clears its own selection
+and preserves any later user choice. No system key bindings, global input filters
+or macOS display settings change.
+
+#### Passive testing in a separate build
 
 For an unattended test in an isolated copy, select an eligible game with no
 companion programs or extra arguments, quit that copy of the Lab, then run
 
 ~~~sh
-open -g -n "build/lab/Vela Background.app" --args --preview-lab
+open -g -n "build/lab/Vela MetalFX.app" --args --preview-lab
 ~~~
 
 The small preview uses its own Metal drawable at the requested output resolution.
@@ -170,74 +175,49 @@ application without moving or confining the Mac cursor. Use synthetic Metal scen
 Preview timings include the window compositor and may differ from a focused
 fullscreen run.
 
-### Build
-
-Use a working [native Vela build](../README.md#building), Teyra on PATH, a recent
-Xcode command-line toolchain, Git and rustup with stable Rust. Set TEYRA to use a
-specific compiler executable. Like the release build, the Lab re-links the three
-fresh Teyra objects without exporting path-bearing internal symbol names. The driver script
-checks the exact upstream revision and license. It builds in a new directory
-from the pinned Git tree using the Cargo lockfile and offline mode.
-
-~~~sh
-mkdir -p build/lab
-git clone --branch v0.19.1 --depth 1 https://github.com/athei/mtld3d.git build/lab/mtld3d
-cargo +stable fetch --locked --manifest-path build/lab/mtld3d/unix/Cargo.toml --target aarch64-apple-darwin
-curl --fail --location --proto '=https' --proto-redir '=https' \
-  https://github.com/athei/mtld3d/releases/download/v0.19.1/mtld3d.tar.xz \
-  --output build/lab/mtld3d.tar.xz
-tools/texture-driver.sh build/lab/mtld3d build/lab/driver
-tools/texture-lab.sh build/Vela.app build/lab/driver/mtld3d.so \
-  build/lab/mtld3d.tar.xz "build/lab/Vela MetalFX.app"
-~~~
-
-The host verifies the signed base app and Mach9, checks the archive digest and
-bundles the two matching upstream Windows modules. It signs the altered
-[Unix layer](../assets/mtld3d-Texture.patch) and the separate app locally.
-The embedded Wine app retains its original signature. See [credits](../THIRD_PARTY.md).
-This experiment registers no document types or services and does not run the updater.
-There is no release or signing workflow for this variant.
-
-For the optional background mode, install the MinGW-w64 IDL compiler
-(x86_64-w64-mingw32-widl) and build a separate variant from the exact source.
-The changed Unix window library is licensed under LGPL-2.1-or-later. The
-[patch](../assets/winemac-background.patch) and build script reproduce it.
-Keep the source and notices with any redistributed build.
-
-~~~sh
-git clone --filter=blob:none --no-checkout https://github.com/athei/wine.git build/lab/wine
-git -C build/lab/wine sparse-checkout set --no-cone /include/ /dlls/winemac.drv/ /COPYING.LIB /LICENSE
-git -C build/lab/wine checkout --detach ba2c1c0c41e0c9d615c69dd25456b592c42849b7
-tools/window-driver.sh build/lab/wine build/Vela.app build/lab/window
-tools/texture-lab.sh build/Vela.app build/lab/driver/mtld3d.so \
-  build/lab/mtld3d.tar.xz "build/lab/Vela Background.app" build/lab/window/winemac.so
-~~~
-
-Use the chosen variant in the commands below. Both variants share Test Data if
-placed in the same folder. Keep one copy open at a time.
-
 ### Try AI textures
 
-1. Create a dedicated copy of your legally installed local game below
-   **Test Data/Library/Application Support/Vela/Games**. Use the original EXE
-   name. Import that copy into the Lab. Never point a Lab environment at
-   a live save directory. Check Windows Documents links if cloning a prefix.
-2. Use the default profile. In the eligible game card, open **Graphics**
-   above the title and choose **Original** or **Apple AI ×2**. The selected mode
-   persists for this card. If the Apple image model is missing or unsupported,
-   this build keeps the original textures. A different existing D3D9 wrapper
-   in the game directory or an unrecognized environment DLL blocks preparation.
-3. Start the game and stay in a playable scene for a few seconds. Compare the
-   same camera position with **Control + Shift + 6** while the game is in front,
-   or change modes from the game card. The first pass is asynchronous. Compare
-   performance again after pending work has settled.
+1. Choose **Graphics** on an eligible game card. If the Apple image model is
+   available but missing, use **Download Apple model**. macOS handles the
+   download. The image processing runs locally.
+2. Choose **Apple AI ×2** and launch the game. A different D3D9 wrapper next
+   to the EXE or an unrecognized environment DLL blocks preparation.
+3. Hold the same camera position and wait for uploads to settle. Compare with
+   **Control + Shift + 6** while the game is in front, or use the card.
 
-The only runtime DLL substitution is in the Lab environment. The known Wine
-placeholder is backed up beside its registry before the matching native D3D9
-module is installed. Selecting Original disables replacement at the next
-presentation after polling. It retains the driver, already allocated resources and
-the cache so that another switch does not require reloading the level.
-Use the regular Vela app and your original library for an unmodified setup.
+Selecting **Original** suspends replacement after the next mode poll. The
+running process keeps its driver, allocated textures and cache for quick
+comparison. When textures, frame generation and background mode are all off,
+the next launch in this environment restores Vela's saved Wine D3D9 module.
+An unknown replacement is left alone. The game files stay in place.
+
+### Build
+
+The [normal release build](../README.md#building) includes both drivers.
+It checks pinned source revisions and digests, compiles against the Cargo
+lockfile and verifies the Windows modules. See the [mtld3d changes](../assets/mtld3d-Texture.patch),
+[window driver changes](../assets/winemac-background.patch) and
+[license notices](../THIRD_PARTY.md). Mach9 retains its upstream signature.
+
+For isolated testing only, create a second app beside its own **Test Data**
+directory. The testing host does not register document types or services,
+run the updater or use your normal library. Only this build accepts the
+unattended preview option above. From a clean checkout, run
+
+~~~sh
+./build.sh release
+mkdir -p build/lab
+python3 -B tools/deps.py --unpack-compiler build/lab/compiler
+layer="build/Vela.app/Contents/Resources/TextureLayer/aarch64-unix"
+TEYRA="$PWD/build/lab/compiler/bin/teyra" tools/texture-lab.sh \
+  build/Vela.app "$layer/mtld3d.so" packages/mtld3d.tar.xz \
+  "build/lab/Vela MetalFX.app" "$layer/winevela.so"
+~~~
+
+For that build, import a dedicated copy of your local game from
+**Test Data/Library/Application Support/Vela/Games**. Check Windows Documents
+links before using a cloned environment. Keep saves and private library data
+separate from the distributed sources.
 
 ### Pipeline and limits
 
@@ -261,7 +241,7 @@ frame scale and the game's graphics settings alone.
 - Derived images are cached by content, format, dimensions and model revision.
   The cache limit is 512 MiB per card. New writes stop below 3 GiB free.
   Exit the game before clearing its **Maps** directory to force a cold run.
-- The mode file and session counters live in **TextureLab** under the Lab library.
+- The mode file and session counters live in **TextureLab** in the Vela data directory.
   Generated and cached are counts of completed loads, active counts recently used
   maps, and replaced counts fragment bindings. A map can be bound many times.
   The driver saves no screenshots. A development-only capture harness was used

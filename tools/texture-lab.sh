@@ -45,7 +45,7 @@ python3 -B - "$base" "$stage" "$app" <<'PY'
 from pathlib import Path
 import plistlib, sys
 sys.path.insert(0, "tools")
-from resources import bundle, header
+from resources import bundle
 base,stage,app = map(Path,sys.argv[1:])
 data=plistlib.loads(Path("Info.plist").read_bytes())
 data.update(CFBundleName="Vela MetalFX", CFBundleDisplayName="Vela MetalFX",
@@ -55,7 +55,6 @@ for key in ("NSServices","CFBundleDocumentTypes","CFBundleURLTypes","UTImportedT
 (app/"Contents/Info.plist").write_bytes(plistlib.dumps(data))
 res=app/"Contents/Resources"
 bundle(res,base/"Contents/Resources")
-header(res,stage/"VelaDigests.h")
 PY
 tar -xOf "$archive" native/i386-windows/d3d9.dll > "$l/native/d3d9.dll"
 tar -xOf "$archive" wine/i386-windows/mtld3d.dll > "$l/i386-windows/mtld3d.dll"
@@ -74,6 +73,13 @@ if [[ -n "$windowDriver" ]]; then
 fi
 cp -X "$driver" "$l/aarch64-unix/mtld3d.so"
 codesign --force --sign - --timestamp=none "$l/aarch64-unix/mtld3d.so"
+python3 -B - "$r" "$stage/VelaDigests.h" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0, "tools")
+from resources import header
+header(Path(sys.argv[1]), Path(sys.argv[2]))
+PY
 xcrun clang -O2 -target arm64-apple-macosx27.0 -dynamiclib -fobjc-arc -fblocks \
     -Wno-incompatible-pointer-types -I"$stage" -DVELA_TEXTURE_LAB=1 -framework AppKit \
     -framework UniformTypeIdentifiers -framework Carbon -framework WebKit -framework ImageIO \

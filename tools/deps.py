@@ -15,6 +15,10 @@ COMPILER = "teyra-macos-arm64.tar.gz"
 SPARKLE = "Sparkle-2.11.1.tar.xz"
 SPARKLE_LICENSE = "389a4e4e9a32f059775b13a06e25a591445ba229d2838d26dd3e7c0c45127cfe"
 ARCHIVES = {
+    "mtld3d.tar.xz": (
+        "https://github.com/athei/mtld3d/releases/download/v0.19.1/mtld3d.tar.xz",
+        "2fba6cc8849ae568341da6a8887352857026cd0608b3468d78cf1e8b51d196f5",
+    ),
     SPARKLE: (
         f"https://github.com/sparkle-project/Sparkle/releases/download/2.11.1/{SPARKLE}",
         "d1ab0b72bb04127d1bc3c530a65521a69399149c772d18937e4b5a18a73ade98",
@@ -74,8 +78,8 @@ def fetch(name, offline=False):
         with tempfile.TemporaryDirectory(dir=PACKAGES) as tmp:
             part = Path(tmp) / name
             subprocess.run([
-                "curl", "-q", "--fail", "--location", "--show-error", "--silent",
-                "--proto", "=https", "--proto-redir", "=https", "--retry", "2",
+                "curl", "-q", "--http1.1", "--fail", "--location", "--show-error", "--silent",
+                "--proto", "=https", "--proto-redir", "=https", "--retry", "2", "--retry-all-errors",
                 "--connect-timeout", "30", "--speed-limit", "1024", "--speed-time", "45",
                 "--max-time", "7200", "--output", str(part), url,
             ], check=True)

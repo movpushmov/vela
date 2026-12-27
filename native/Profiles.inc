@@ -124,7 +124,6 @@ static Dict parseRecommendations(id data) {
     return index;
 }
 static Dict recommendations(void) {
-#ifdef VELA_TEXTURE_LAB
     static Dict index;
     static dispatch_once_t once;
     dispatch_once(&once,^{
@@ -132,7 +131,4 @@ static Dict recommendations(void) {
         if (!index) index=@{@"invalid":@YES};
     });
     return index;
-#else
-    return @{};
-#endif
 }

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="Info.plist"><img src="https://img.shields.io/badge/source-2.8.1-f58250" alt="Vela 2.8.1"></a>
+  <a href="Info.plist"><img src="https://img.shields.io/badge/source-2.9.0-f58250" alt="Vela 2.9.0"></a>
   <img src="https://img.shields.io/badge/macOS-27%2B-f58250" alt="macOS 27+">
   <a href="src"><img src="https://img.shields.io/badge/Teyra-arm64-f58250" alt="Teyra · arm64"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-f58250" alt="MIT"></a>
@@ -72,9 +72,10 @@ spiked and how long the pauses lasted. Available measurements depend on the grap
 
 Use a Mac with Apple silicon running **macOS 27 or later**, as required by
 [Mach9 0.8.1](https://github.com/athei/mach9/releases/tag/v0.8.1).
-Download the **macOS arm64 ZIP** from [Releases](https://github.com/movpushmov/vela/releases),
-extract **Vela.app** and move it to **Applications**. If a release is not available yet,
-[build Vela](#building) from source. The Windows runtime is included.
+For a new installation, open the **macOS arm64 DMG** from [Releases](https://github.com/movpushmov/vela/releases)
+and drag **Vela.app** to **Applications**. Eject the disk image. For an older
+release that only has a ZIP, extract the app first. Vela’s built-in updater
+downloads the signed ZIP. Both formats include the Windows runtime.
 The app is ad hoc signed without Apple notarization. macOS may warn on first launch.
 
 1. Open **Vela** and choose **Add game**, or drag an installed `.exe` into the window.
@@ -106,9 +107,12 @@ the option stays in the sidebar.
   after a delay, or only in a named launch mode. Companions share the program’s Wine environment.
 - Check FPS and frame times in the overlay, then review saved reports outside the game.
 
-The optional [Vela MetalFX lab](docs/TextureLab.md) runs in a separate library.
-You can try texture upgrades, adaptive or fixed ×2 frame generation and
-background testing. Reports separate game FPS, extra frames and display wait.
+**Graphics** appears on supported game cards. Vela includes a compatibility
+catalog and MetalFX Spatial scaling for local Direct3D 9 games on compatible
+Macs. The dedicated local Prototype profile also supports texture enhancement,
+adaptive or paired frame generation and background play. Each option starts
+off. Reports separate game FPS, added frames and display wait.
+[Supported configurations and controls](docs/TextureLab.md)
 
 ## Configuration
 
@@ -166,7 +170,9 @@ install the build tools once.
 
 ~~~sh
 xcode-select --install
-brew install python meson ninja glslang mingw-w64
+brew install python meson ninja glslang mingw-w64 rustup
+export PATH="$(brew --prefix rustup)/bin:$PATH"
+rustup toolchain install stable --profile minimal
 ~~~
 
 After the developer tools finish installing, run the following from the project root.
@@ -177,10 +183,11 @@ python3 -B tools/source.py --check
 open build/Vela.app
 ~~~
 
-The first build downloads about **164 MiB** of [pinned dependencies](tools/deps.py).
-Allow several GiB of free space. The build verifies SHA-256 digests, checks Mach9’s
-signature, compiles the launcher and Windows helpers, builds the modified DXVK DLL
-and signs the app locally. It checks the macOS binaries for arm64 support.
+Allow several GiB of free space for [pinned dependencies](tools/deps.py),
+the [graphics sources](tools/graphics.py) and build products. The first build
+fetches two exact Git revisions and the dependencies in mtld3d’s Cargo.lock.
+It checks SHA-256 digests and Mach9’s signature, compiles the helpers, DXVK
+and graphics drivers, verifies arm64 support and signs the app locally.
 
 - `./tools/fetch.sh` fills the local `packages` cache.
 - `VELA_OFFLINE=1 ./build.sh release` requires a complete verified cache.
@@ -203,7 +210,7 @@ Some tests open windows. See [Contributing](CONTRIBUTING.md) for additional chec
 
 | Path | Purpose |
 | --- | --- |
-| [`site/`](site) | Bilingual website, interactive demos and static site builder |
+| [`site/`](site) | Bilingual website, texture comparison slider and automatic deployment |
 | [`src/`](src) | Teyra application, library, launch plans and interface |
 | [`native/`](native) | macOS bridge, Wine sessions, measurements and Windows helpers |
 | [`assets/`](assets) | WebKit views, offline report and DXVK patch |

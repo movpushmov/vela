@@ -11,7 +11,7 @@ on:
         default: test
         required: true
       version:
-        description: "Optional stable version, e.g. 2.9.0. Leave blank for the next patch."
+        description: "Leave blank to use a newer source version or increment the latest patch. Otherwise enter a stable version, e.g. 2.9.0."
         type: string
         required: false
 
@@ -24,11 +24,12 @@ concurrency:
 
 jobs:
   build:
-    name: Build and verify signed update
+    name: Verify the installer and signed update
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 70
     outputs:
       version: ${{ steps.plan.outputs.version }}
+      dmg_sha256: ${{ steps.package.outputs.dmg_sha256 }}
     env:
       PYTHONDONTWRITEBYTECODE: "1"
       HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -53,28 +54,44 @@ jobs:
           python3 -B tools/source.py --check --strict --index
           python3 -B tests/source.py
           python3 -B tests/releases.py
+          python3 -B tests/deploy.py
           python3 -B tools/releases.py prepare
           cd build/release/Vela
           python3 -B tools/source.py --check --strict
           python3 -B tools/locales.py
       - name: Install build tools
-        run: brew install meson ninja glslang mingw-w64 openssl@3
+        run: |
+          brew install meson ninja glslang mingw-w64 openssl@3
+          if ! command -v rustup >/dev/null; then
+            brew install rustup
+          fi
+          if [ -x "$(brew --prefix rustup)/bin/cargo" ]; then
+            rust_bin="$(brew --prefix rustup)/bin"
+          else
+            rust_bin="$(dirname "$(command -v rustup)")"
+          fi
+          export PATH="$rust_bin:$PATH"
+          echo "$rust_bin" >> "$GITHUB_PATH"
+          rustup toolchain install stable --profile minimal --no-self-update
+          cargo +stable --version
       - name: Build the Apple silicon app and test the interface
         working-directory: build/release/Vela
         run: |
           ./build.sh release
           ./tools/test.sh --ui
-      - name: Package, extract and launch the self-test
+      - name: Verify the extracted ZIP and read-only DMG against the signed app
+        id: package
         env:
           VELA_VERSION: ${{ steps.plan.outputs.version }}
         run: python3 -B tools/releases.py package
-      - name: Sign the update and appcast
+      - name: Sign the update ZIP and appcast
         env:
           VELA_VERSION: ${{ steps.plan.outputs.version }}
           VELA_SPARKLE_KEY: ${{ secrets.VELA_SPARKLE_KEY }}
         run: python3 -B tools/releases.py sign
-      - name: Verify both signatures with Vela's public key
+      - name: Verify the installer hash and both Sparkle signatures
         env:
+          VELA_DMG_SHA256: ${{ steps.package.outputs.dmg_sha256 }}
           VELA_VERSION: ${{ steps.plan.outputs.version }}
           VELA_MODE: ${{ inputs.mode }}
         run: |
@@ -82,7 +99,7 @@ jobs:
           {
             echo "### Vela $VELA_VERSION · $VELA_MODE"
             echo
-            echo "Verified the arm64 app, source archive and signed Sparkle feed."
+            echo "Verified the installer DMG, update ZIP, source archive and signed Sparkle feed."
             if [ "$VELA_MODE" = test ]; then
               echo "Test only. No artifacts, Git tags or releases were published."
             fi
@@ -111,6 +128,7 @@ jobs:
     timeout-minutes: 15
     env:
       VELA_VERSION: ${{ needs.build.outputs.version }}
+      VELA_DMG_SHA256: ${{ needs.build.outputs.dmg_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -1,5 +1,6 @@
 """Offline release and publishing tests. No token or private key needed."""
 import base64
+import hashlib
 from pathlib import Path
 import os
 import plistlib
@@ -16,12 +17,15 @@ VERSION = "2.8.1"
 SHA = "1" * 40
 EVENT = {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REPOSITORY": release.REPO,
          "GITHUB_REF": "refs/heads/master", "GITHUB_SHA": SHA,
-         "VELA_MODE": "publish", "VELA_VERSION": VERSION}
+         "VELA_MODE": "publish", "VELA_VERSION": VERSION,
+         "VELA_DMG_SHA256": hashlib.sha256(release.dmg_name(VERSION).encode()).hexdigest()}
 
 
 class Releases(unittest.TestCase):
     def test_order(self):
         self.assertEqual(release.choose_version("", [], VERSION), VERSION)
+        self.assertEqual(release.choose_version("", ["v2.8.1"], "2.9.0"), "2.9.0")
+        self.assertEqual(release.choose_version("", ["v2.9.0"], "2.9.0"), "2.9.1")
         self.assertEqual(release.choose_version("", ["v2.8.9", "v3.0.0-rc1"], VERSION), "2.8.10")
         self.assertEqual(release.choose_version("v2.9.0", ["v2.8.99"], VERSION), "2.9.0")
         self.assertEqual(release.build_number("2.8.10"), "208.10")
@@ -67,14 +71,74 @@ class Releases(unittest.TestCase):
                 release.feed_signature(bad)
         for old, new in ((b"github.com", b"example.invalid"), (b"208.1", b"208.2"),
                          (b"123", b"125"), (b"Vela-", b"Other-"), (b"arm64", b"x86_64"),
-                         (b"<item>", b"<item><sparkle:channel>beta</sparkle:channel>")):
+                         (b".zip", b".dmg"), (b"<item>", b"<item><sparkle:channel>beta</sparkle:channel>")):
             with self.subTest(old), self.assertRaises(SystemExit):
                 release.feed_item(xml.replace(old, new), VERSION, 123)
+
+    def test_installer_layout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            app = folder / "Vela.app"
+            app.mkdir()
+            executable = app / "Vela"
+            executable.write_bytes(b"test")
+            executable.chmod(0o755)
+            shortcut = folder / "Applications"
+            shortcut.symlink_to("/Applications")
+            release.check_layout(folder)
+            link = app / "Current"
+            link.symlink_to("Vela")
+            expected = release.bundle_contents(app)
+            with patch.object(release.subprocess, "run") as run:
+                executable.chmod(0o644)
+                with self.assertRaises(SystemExit):
+                    release.test_app(app, expected)
+                executable.chmod(0o755)
+                executable.write_bytes(b"edit")
+                with self.assertRaises(SystemExit):
+                    release.test_app(app, expected)
+                executable.write_bytes(b"test")
+                link.unlink()
+                link.symlink_to("Other")
+                with self.assertRaises(SystemExit):
+                    release.test_app(app, expected)
+                run.assert_not_called()
+            (folder / "unexpected").touch()
+            with self.assertRaises(SystemExit):
+                release.check_layout(folder)
+            (folder / "unexpected").unlink()
+            shortcut.unlink()
+            shortcut.symlink_to("/Library")
+            with self.assertRaises(SystemExit):
+                release.check_layout(folder)
+
+    def test_release_assets(self):
+        self.assertEqual(release.expected_assets(VERSION),
+                         {f"Vela-{VERSION}-macOS-arm64.dmg", f"Vela-{VERSION}-macOS-arm64.zip",
+                          f"Vela-{VERSION}-source.zip", "Mach9-SOURCES.md", "appcast.xml"})
+        with tempfile.TemporaryDirectory() as tmp, patch.object(release, "DIST", Path(tmp)), \
+                patch.dict(os.environ, EVENT, clear=True):
+            for name in release.expected_assets(VERSION):
+                (release.DIST / name).write_text(name)
+            image = release.DIST / release.dmg_name(VERSION)
+            sums = release.DIST / "SHA256SUMS"
+            sums.write_text(release.checksums(VERSION))
+            self.assertIn(f"{EVENT['VELA_DMG_SHA256']}  {image.name}\n", sums.read_text())
+            image.write_bytes(b"different installer")
+            with self.assertRaisesRegex(SystemExit, "checksum mismatch"):
+                release.verify(VERSION)
+            sums.write_text(release.checksums(VERSION))
+            with self.assertRaisesRegex(SystemExit, "tested DMG"):
+                release.verify(VERSION)
+            image.unlink()
+            with self.assertRaisesRegex(SystemExit, "Unexpected release assets"):
+                release.verify(VERSION)
 
     def test_publishing_guards(self):
         for key, value in (("GITHUB_EVENT_NAME", "push"), ("VELA_MODE", "test"),
                            ("GITHUB_REF", "refs/heads/other"), ("GITHUB_REPOSITORY", "other/fork"),
-                           ("VELA_VERSION", "2.8.1\nfoo"), ("GITHUB_SHA", "master")):
+                           ("VELA_VERSION", "2.8.1\nfoo"), ("GITHUB_SHA", "master"),
+                           ("VELA_DMG_SHA256", ""), ("VELA_DMG_SHA256", "invalid")):
             with self.subTest(key), patch.dict(os.environ, dict(EVENT, **{key: value}), clear=True), \
                     patch.object(publish, "api") as api, self.assertRaises(SystemExit):
                 try:
@@ -92,6 +156,9 @@ class Releases(unittest.TestCase):
         def api(path, *args):
             if path == "releases":
                 self.assertIn("draft=true", args)
+                body = next(value for value in args if value.startswith("body="))
+                self.assertIn(f"/download/{tag}/{release.dmg_name(VERSION)}", body)
+                self.assertIn("Check for Updates", body)
                 changes.append("draft")
                 return {"id": 1}
             if path == "releases/1":

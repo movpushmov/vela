@@ -1,9 +1,7 @@
 #import <mach/mach_time.h>
 @interface Run:NSObject
 @property(copy) Dict spec,upgrade;
-#ifdef VELA_TEXTURE_LAB
 @property(copy) NSString *resumeFrameMode;
-#endif
 @property(strong) NSTask *task,*trace,*panelTask;
 @property(strong) NSMutableArray *samples,*packets;
 @property(strong) NSDate *started,*recording;
@@ -82,6 +80,47 @@ static NSData *downloadSteamBootstrap(void){
         return get.terminationStatus?nil:steamBootstrapAt(archive);
     }@finally{[FM()removeItemAtPath:temp error:nil];}
 }
+// Register a private window driver only when requested. Persist a receipt
+// before each change so the next ordinary launch can recover after a crash.
+// Do not edit user.reg text or take over a third-party driver.
+static Str configureGraphics(Dict p,BOOL fresh){
+    Dict env=p[@"env"];
+    BOOL layer=env[@"VELA_TEXTURE_DIR"]!=nil, focus=env[@"VELA_TEXTURE_FOCUS"]!=nil;
+    if(!graphicsPrefix(p))return layer||focus?L(@"texture.environment"):@"";
+    Str folder=p[@"prefix"],exe=p[@"wine"],receipt=join(folder,@"Vela-window.marker");
+    NSData *tag=bytes(@"vela,mac");
+    BOOL pending=has(receipt),restore=!layer && has(join(folder,@"Vela-d3d9.marker"));
+    if(!layer && !focus && !pending && !restore)return @"";
+    if(!directLayerPath(receipt) || (pending && ![limited(receipt,32) isEqual:tag]) ||
+       !prefixIdle(folder,fresh?15:8))return L(@"frame.windowError");
+    if(restore && !restoreD3D9(folder))return L(@"texture.custom");
+    if(pending && !focus) {
+        Str choice=windowDriverPreference(folder);
+        if([choice isEqual:@"vela,mac"]){
+            NSTask *reg=process(exe,@[@"reg",@"delete",@"HKCU\\Software\\Wine\\Drivers",
+                @"/v",@"Graphics",@"/f"],folder,env);
+            if(!waitForUpgradeTask(reg,30) || !prefixIdle(folder,15) ||
+               ![windowDriverPreference(folder) isEqual:@""])return L(@"frame.windowError");
+        }
+        // A user-selected driver must remain untouched.
+        if(![FM() removeItemAtPath:receipt error:nil])return L(@"frame.windowError");
+    }
+    if(!layer)return focus?L(@"frame.windowError"):@"";
+    Str choice=focus?windowDriverPreference(folder):@"";
+    if(!choice)return L(@"frame.windowError");
+    Str error=prepareTextureLayer(p);
+    if(error.length || !focus)return error;
+    if(!installWindowFiles(folder))return L(@"frame.windowError");
+    if(!choice.length) {
+        if(!pending && ![tag writeToFile:receipt options:NSDataWritingWithoutOverwriting error:nil])
+            return L(@"frame.windowError");
+        NSTask *reg=process(exe,@[@"reg",@"add",@"HKCU\\Software\\Wine\\Drivers",
+            @"/v",@"Graphics",@"/t",@"REG_SZ",@"/d",@"vela,mac",@"/f"],folder,env);
+        if(!waitForUpgradeTask(reg,30) || !prefixIdle(folder,15) ||
+           ![windowDriverPreference(folder) isEqual:@"vela,mac"])return L(@"frame.windowError");
+    }
+    return @"";
+}
 static Str prepare(Dict p){
     Str folder=p[@"prefix"],exe=p[@"wine"];Dict env=p[@"env"];
     if(![FM() isExecutableFileAtPath:exe])return L(@"env.noEngine");
@@ -98,30 +137,13 @@ static Str prepare(Dict p){
         for(int i=0;i<200&&!has(join(folder,@"system.reg"));i++)usleep(150000);
         if(!has(join(folder,@"system.reg")))return L(@"env.registry");
     }
-#ifdef VELA_TEXTURE_LAB
-    // Wine selects the desktop driver when the first process starts.
-    // Finish registration before even the Windows version setup can run.
-    if (env[@"VELA_TEXTURE_DIR"]) {
-        Str error=prepareTextureLayer(p);
-        if (error.length) return error;
-        if (env[@"VELA_TEXTURE_FOCUS"]) {
-            if (!prefixIdle(folder,8)) return L(@"frame.windowError");
-            Str choice=windowDriverPreference(folder);
-            if (!choice || !installWindowFiles(folder)) return L(@"frame.windowError");
-            if (!choice.length) {
-                NSTask *reg=process(exe,@[@"reg",@"add",@"HKCU\\Software\\Wine\\Drivers",
-                    @"/v",@"Graphics",@"/t",@"REG_SZ",@"/d",@"vela,mac",@"/f"],folder,env);
-                if (!waitForUpgradeTask(reg,30) || !prefixIdle(folder,15) ||
-                    ![windowDriverPreference(folder) isEqual:@"vela,mac"]) return L(@"frame.windowError");
-            }
-        }
-    }
-#endif
+    Str graphics=configureGraphics(p,kind==PrefixNew);
+    if (graphics.length) return graphics;
     if(p[@"windows"]||p[@"sharedFolders"]){
         Str name=string(p[@"exe"]).lastPathComponent,profile=string(p[@"profilePrefix"]);
         if(!safeToken(profile)||!profileComponent(name)||[p[@"client"]length]||
            ![folder isEqual:join(join(appdir(),@"Bottles"),profile)]||
-           ![folder isEqual:folder.stringByResolvingSymlinksInPath])return L(@"env.profile");
+           !directLayerPath(folder))return L(@"env.profile");
         if(p[@"windows"]){
             Str key=[@"HKCU\\Software\\Wine\\AppDefaults\\" stringByAppendingString:name];
             NSTask *reg=process(exe,@[@"reg",@"add",key,@"/v",@"Version",@"/t",@"REG_SZ",@"/d",p[@"windows"],@"/f"],folder,env);
@@ -299,6 +321,9 @@ static Str launch(Dict spec){
         return L(@"frame.windowError");
 #endif
     if(!jobs)jobs=[NSMutableDictionary dictionary];if(jobs[key])return L(@"launch.pending");
+    for(Run *another in jobs.allValues)
+        if([another.spec[@"prefix"] isEqual:spec[@"prefix"]] && (graphicsPrefix(spec) || graphicsPrefix(another.spec)))
+            return L(@"launch.pending");
     if(![spec[@"wine"]isEqual:join(res(),@"wine/bin/wine")]||![string(spec[@"prefix"])isAbsolutePath]||
        ![spec[@"prefix"] isEqual:spec[@"env"][@"WINEPREFIX"]])return L(@"launch.parameters");
     Dict upgrade=nil;

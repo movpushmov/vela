@@ -2,6 +2,12 @@
 set -euo pipefail
 cd "${0:A:h:h}"
 ./tools/lab.sh
+python3 -B tests/texture_profiles.py "build/Vela Lab.app" --require-window
+xcrun clang -O2 -Wall -Wextra -Werror -fobjc-arc -fblocks -mmacosx-version-min=27.0 \
+  -framework Foundation -framework Metal -framework CoreMedia -framework CoreVideo \
+  -framework VideoToolbox -framework AppKit -framework QuartzCore -framework MetalFX \
+  tests/texture_lab.m -o build/test-textures
+build/test-textures
 app="$PWD/build/Vela Lab.app/Contents/MacOS/Vela"
 "$app" --self-test
 python3 tests/profiles.py
@@ -11,6 +17,7 @@ python3 tests/results.py
 python3 tests/locales.py
 if [[ "${1:-}" == --ui ]]; then exit 0; fi
 "$app" --self-test --check-upgrade
+"$app" --self-test --check-graphics
 for route in compatibility metal; do
   if [[ "$route" == metal ]]; then
     python3 tests/lab.py --metal

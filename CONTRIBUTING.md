@@ -9,6 +9,8 @@
 - `tools/deps.py` pins upstream archives. If a version changes, verify its provenance, update [credits and notices](THIRD_PARTY.md), and check a fresh build. Keep upstream license texts intact.
 - `tests` contains isolated fixtures and integration tests. Use generated data, including fictitious file names and IDs. Use Vela Lab for screenshots. Remove personal paths, accounts, logs and image metadata before sharing. The reviewed images in `docs` are pinned in `PUBLIC_IMAGES` in `tools/source.py`. Inspect both language versions before changing their checksums.
 
+The [website workflow](.github/workflows/site.yml) deploys the static output of [site/](site/README.md) independently of app releases. Never place deployment credentials in the site or source archive.
+
 ## Verification
 
 Run these checks at the project root. The first four work with Python alone.
@@ -55,9 +57,9 @@ Use `--strict` in a clean source tree to reject extra files, including build out
 ## Publishing
 
 1. Review the changes on `master` and the [distribution notes](THIRD_PARTY.md#distribution-scope).
-2. Open [Release Vela](https://github.com/movpushmov/vela/actions/workflows/release.yml) and choose **Run workflow** on `master`. Use **test** first. The check builds from the source ZIP, tests the UI, extracts the app archive, verifies code signing and runs the self-test. It signs the appcast and ZIP and checks both against the public key in `Info.plist`. The summary includes checksums. No release assets, drafts or tags are created in test mode.
+2. Open [Release Vela](https://github.com/movpushmov/vela/actions/workflows/release.yml) and choose **Run workflow** on `master`. Use **test** first. The check builds from the source ZIP, tests the UI, extracts the app ZIP and mounts the DMG read-only. It compares both apps to the signed build, checks the Applications link and runs the self-test on each copy. It signs the appcast and ZIP and checks both against the public key in `Info.plist`. The summary includes checksums. No release assets, drafts or tags are created in test mode.
 3. Review the summary, then run **publish** on the same commit. Leave **version** empty for the source version on the first release and the next patch thereafter. A newer source version takes precedence. You can also specify a newer stable version such as `2.9.0`. The release process stamps the source ZIP and build together, leaving the branch unchanged.
-4. Check the [latest release](https://github.com/movpushmov/vela/releases/latest) and use **Vela → Check for Updates…** on a previous updater-enabled build. A release includes the app ZIP, matching Vela source ZIP, Mach9 source references, signed `appcast.xml` and `SHA256SUMS`.
+4. Check the [latest release](https://github.com/movpushmov/vela/releases/latest) and use **Vela → Check for Updates…** on a previous updater-enabled build. A release includes the installer DMG, app ZIP, matching Vela source ZIP, Mach9 source references, signed `appcast.xml` and `SHA256SUMS`.
 
 Only the publishing job receives repository write access. It verifies the files after transfer, uploads them to a draft, checks the GitHub asset digests and marks the verified release as latest. A failed upload can leave an unpublished draft. Inspect that draft before retrying. Never overwrite a published version or replace the signed files. If a build needs a fix, issue a higher version.
 

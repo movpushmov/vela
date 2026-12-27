@@ -4,7 +4,7 @@ import {replaceAll,slice,endsWith,startsWith,includes,toString} from "std/text";
 import {tr,os,decode,encode,str,val,num,yes,obj,el,field,count,flag,put,set,enabled,parent,file,lower,exists,token,digits,words,entries,value} from "./base";
 import {root,metal,activePath,appid,origin,store,available,steam,epic} from "./launch";
 
-import {initProfiles,rule} from "./compatibility";
+import {initProfiles,rule,recommendation} from "./compatibility";
 import {owningBottle,gaming,automatic,chooseAuto} from "./automatic";
 
 let library:Json=Json.Null;
@@ -180,6 +180,10 @@ export fn add(p:&string,installed:bool):Json {
         let dir=file(parent(p));if dir!=""{title=dir;}
     }
     let g=fresh(title,p,bid,meta);
+    if portable{
+        let slot=str(val(recommendation(g),"options"),"prefix");
+        if slot!=""{set(g,"catalogPrefix",slot);}
+    }
     if installed{enabled(g,"installedByVela",true);}
     if !gaming(g){enabled(g,"measure",false);}
     if !installed && !portable{enabled(g,"firstDisplay",false);enabled(g,"inheritDrive",true);}

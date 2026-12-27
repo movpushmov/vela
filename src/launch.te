@@ -217,7 +217,7 @@ export fn launchPlan(g:&Json,b:&Json,screen:&Json,mode:string=""):Result<Json,st
                 set(env,"VELA_TEXTURE_INTERPOLATE","1");
                 let config=str(env,"MTLD3D_CONFIG");
                 if config!=""{config+=";";}
-                set(env,"MTLD3D_CONFIG",config+"present.maxFrameLatency=3");
+                set(env,"MTLD3D_CONFIG",config+"present.maxFrameLatency=2");
             }
             set(env,"VELA_TEXTURE_DIR",root()+"/TextureLab/"+id);
             set(env,"WINEDLLPATH",os("resources")+"/TextureLayer");

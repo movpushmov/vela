@@ -4,7 +4,7 @@
 #import <QuartzCore/QuartzCore.h>
 
 enum { VFGOff, VFGDisplay, VFGFormat, VFGPriming, VFGActive, VFGUnavailable, VFGTimeout };
-static _Atomic unsigned vfgStatus, vfgRate, vfgErrors;
+static _Atomic unsigned vfgStatus, vfgRate, vfgErrors, vfgTimeouts;
 enum { VFGHistory=512, VFGBins=257 };
 typedef struct {
     double first, last, latencyMS[2], lastShown[VFGHistory];
@@ -96,7 +96,7 @@ static NSDictionary *vfgReport(void) {
     return @{@"state":states[GET(vfgStatus)],@"refresh":@(GET(vfgRate)),@"errors":@(GET(vfgErrors)),
              @"game":@(s.shown[0]),@"generated":@(s.shown[1]),
              @"submitted":@(s.submitted[0]),@"interpolated":@(s.submitted[1]),
-             @"duplicates":@(s.duplicate),@"missedRefreshes":@(s.missed),
+             @"timeouts":@(GET(vfgTimeouts)),@"duplicates":@(s.duplicate),@"missedRefreshes":@(s.missed),
              @"queueMS":@(s.queueMS),@"drawableMS":@(s.drawableMS),@"secondMS":@(s.secondMS),
              @"gpuSamples":@(s.gpuSamples),@"gpuWaitMS":@(s.gpuWaitMS),@"gpuRunMS":@(s.gpuRunMS),
              @"gameDrops":@(s.dropped[0]),@"generatedDrops":@(s.dropped[1]),

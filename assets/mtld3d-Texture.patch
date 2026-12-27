@@ -1,9 +1,10 @@
 --- a/unix/unix/src/metal/command.rs
 +++ b/unix/unix/src/metal/command.rs
-@@ -53,6 +53,24 @@
+@@ -52,6 +52,24 @@
+ };
  
  pub mod diagnostics;
- 
++
 +// Vela Lab downstream extension. These functions borrow objc2 references
 +// only for their call. The original handles keep mtld3d's normal ownership.
 +unsafe extern "C" {
@@ -14,17 +15,16 @@
 +    fn vela_present_begin();
 +    fn vela_frame_prepare(drawable: *const c_void, queue: *const c_void, micro_hz: u32, minimum: f64,
 +                          lease: *mut *mut c_void, pair: *mut bool) -> *mut c_void;
-+    fn vela_frame_encode(lease: *const c_void, buffer: *const c_void, real: *const c_void,
-+                         extra: *const c_void, copied: bool, queued: f64,
-+                         drawables: f64, second: f64) -> f64;
++    fn vela_frame_encode(lease: *const c_void, buffer: *const c_void, extra: *const c_void) -> f64;
++    fn vela_frame_real(lease: *const c_void, buffer: *const c_void, real: *const c_void,
++                       queued: f64, drawables: f64, second: f64);
 +    fn vela_frame_paced_hz() -> u32;
 +    fn vela_present_end(width: usize, height: usize, out_width: usize, out_height: usize,
 +                        settled: bool, presented: bool);
 +}
-+
+ 
  /// `Retained<ProtocolObject<dyn MTLCommandBuffer>>` is not `Send`/`Sync` in objc2.
  ///
- /// Apple does not categorically mark its APIs thread-safe. What is done with
 @@ -750,13 +768,21 @@
      // noted; a present that will wait for the display carries the mark that
      // holds the frame unfinished until it is shown.
@@ -49,7 +49,7 @@
      });
      let mark = record
          .present()
-@@ -825,16 +851,73 @@
+@@ -825,16 +851,110 @@
  /// The present pass ([`encode_present_into`]), then the throttled
  /// `presentDrawable`. Runs on the presenter thread under its state's lock;
  /// reads the attachment record's atomics and touches no `AppKit` object.
@@ -60,6 +60,7 @@
 +    pub(super) pair: bool,
 +    pub(super) queued: f64,
 +    pub(super) second_ns: u64,
++    pub(super) period: f64,
 +}
 +
 +pub(super) fn prepare_frame(
@@ -82,8 +83,53 @@
 +            lease: Retained::from_raw(lease.cast()),
 +            target: Retained::from_raw(target.cast()),
 +            pair,
++            period: 0.0,
 +            queued: 0.0,
 +            second_ns: 0,
++        }
++    }
++}
++
++// Encode into the private history texture while the game source is
++// protected. A positive period means the first drawable is now the
++// intermediate frame. No guest present is retired by this pass.
++pub(super) fn encode_history(
++    cmd_buf: &ProtocolObject<dyn MTLCommandBuffer>,
++    drawable: &ProtocolObject<dyn CAMetalDrawable>,
++    frame: &mut VelaFrame,
++    can_split: bool,
++    args: &PresentEncode<'_>,
++) {
++    let (Some(lease), Some(target)) = (frame.lease.as_deref(), frame.target.as_deref()) else {
++        return;
++    };
++    encode_present_into(cmd_buf, target, args);
++    let mid = if can_split { core::ptr::from_ref(drawable).cast() } else { core::ptr::null() };
++    // SAFETY: All references stay live through encoding. The completion
++    // block owns the history textures even on a format or layer change.
++    frame.period = unsafe {
++        vela_frame_encode(
++            core::ptr::from_ref(lease).cast(), core::ptr::from_ref(cmd_buf).cast(), mid,
++        )
++    };
++}
++
++impl VelaFrame {
++    pub(super) fn track_real(
++        &self,
++        cb: &ProtocolObject<dyn MTLCommandBuffer>,
++        real: Option<&ProtocolObject<dyn CAMetalDrawable>>,
++        waits: u64,
++    ) {
++        // SAFETY: All +0 pointers are borrowed only for this call. A
++        // missing second drawable aborts the pair and invalidates history.
++        unsafe {
++            vela_frame_real(
++                self.lease.as_deref().map_or(core::ptr::null(), |v| core::ptr::from_ref(v).cast()),
++                core::ptr::from_ref(cb).cast(),
++                real.map_or(core::ptr::null(), |v| core::ptr::from_ref(v).cast()),
++                self.queued, waits as f64 * 1e-9, self.second_ns as f64 * 1e-9,
++            );
 +        }
 +    }
 +}
@@ -94,47 +140,48 @@
      cmd_buf: &ProtocolObject<dyn MTLCommandBuffer>,
      drawable: &ProtocolObject<dyn CAMetalDrawable>,
 +    frame: &VelaFrame,
-+    extra: Option<&ProtocolObject<dyn CAMetalDrawable>>,
      args: &PresentEncode<'_>,
- ) -> bool {
+-) -> bool {
++) -> Option<bool> {
      let attachment = args.attachment;
      let drawable_texture = drawable.texture();
 -    encode_present_into(cmd_buf, &drawable_texture, args);
-+    let target = frame.target.as_deref().filter(|tex| {
-+        tex.width() == drawable_texture.width() && tex.height() == drawable_texture.height()
-+            && tex.pixelFormat() == drawable_texture.pixelFormat()
-+    });
-+    encode_present_into(cmd_buf, target.unwrap_or(&drawable_texture), args);
-+    let copied = target.is_some_and(|src| {
-+        encode_present_copy(cmd_buf, src, &PresentTarget::whole(&drawable_texture), 0)
-+    });
-+    if target.is_some() && !copied {
++    if let Some(src) = frame.target.as_deref() {
++        if src.width() != drawable_texture.width() || src.height() != drawable_texture.height()
++            || src.pixelFormat() != drawable_texture.pixelFormat()
++            || !encode_present_copy(cmd_buf, src, &PresentTarget::whole(&drawable_texture), 0)
++        {
++            if frame.period > 0.0 {
++                return None; // The guest may have already reused its source.
++            }
++            encode_present_into(cmd_buf, &drawable_texture, args);
++        }
++    } else {
 +        encode_present_into(cmd_buf, &drawable_texture, args);
 +    }
-+    // SAFETY: borrows remain valid through synchronous encoding. Metal
-+    // owns the scheduled drawable. No game mark is attached to it.
-+    let generated_period = unsafe {
-+        vela_frame_encode(
-+            frame.lease.as_deref().map_or(core::ptr::null(), |v| core::ptr::from_ref(v).cast()),
-+            core::ptr::from_ref(cmd_buf).cast(), core::ptr::from_ref(drawable).cast(),
-+            extra.map_or(core::ptr::null(), |d| core::ptr::from_ref(d).cast()), copied,
-+            frame.queued, args.drawable_wait_ns as f64 * 1e-9, frame.second_ns as f64 * 1e-9,
-+        )
-+    };
      mtld3d_shared::crumb!("submit:present", args.drawable_wait_ns);
      // Throttle presents to `1/panel_max_hz` when the guest asked
      // for vsync (PE-side `D3DPRESENT_INTERVAL_*` mapping), or to the
-@@ -846,7 +929,8 @@
+@@ -846,7 +966,8 @@
      // `0.0` means free-run (D3DPRESENT_INTERVAL_IMMEDIATE): drop the
      // throttle.
      let drawable_obj = ProtocolObject::from_ref(drawable);
 -    let min_duration = attachment.map_or(0.0, |att| att.min_present_duration_sec());
 +    let min_duration = attachment.map_or(0.0, |att| att.min_present_duration_sec())
-+        .max(generated_period);
++        .max(frame.period);
      if min_duration > 0.0 {
          cmd_buf.presentDrawable_afterMinimumDuration(drawable_obj, min_duration);
      } else {
-@@ -982,6 +1066,9 @@
+@@ -860,7 +981,7 @@
+         (args.source.width(), args.source.height()),
+         args.drawable_wait_ns,
+     );
+-    min_duration > 0.0
++    Some(min_duration > 0.0)
+ }
+ 
+ /// Log a drawable about to be presented and register the cadence probe on it, at debug only.
+@@ -982,6 +1103,9 @@
          .filter(|att| att.gamma_active())
          .map_or(0, |att| att.layer());
  
@@ -144,7 +191,7 @@
      let presented = if hdr {
          match route {
              PresentRoute::Upscale => encode_hdr_present_upscaled(
-@@ -1024,6 +1111,13 @@
+@@ -1024,6 +1148,13 @@
              PresentRoute::Shader => encode_present_copy(cmd_buf, args.source, &target, gamma_layer),
          }
      };
@@ -158,7 +205,7 @@
      if !presented {
          // The drawable is framebuffer-only, so no blit can write it, and a
          // drawable presented with nothing written reads as noise (magenta on
-@@ -2538,6 +2632,15 @@
+@@ -2538,6 +2669,15 @@
                      continue;
                  }
                  mtld3d_shared::crumb!("blit:buf2tex", cmd.src_handle, cmd.dst_handle);
@@ -174,7 +221,7 @@
                  // `depth` is the slice count (1 for a 2D texture, >1 for a
                  // volume/3D texture) and `bytes_per_image` the per-slice byte
                  // stride. For the 2D hot path the PE side passes `depth == 1`
-@@ -2669,6 +2772,16 @@
+@@ -2669,6 +2809,16 @@
                      },
                  );
                  mtld3d_shared::crumb!("blit:tex2tex", cmd.src_handle, cmd.dst_handle);
@@ -191,7 +238,7 @@
                  // SAFETY: objc2 typed binding; the encoder retains `src`/`dst`
                  // into the command buffer's resource set; the region fits both
                  // live mip extents, including depth, as checked above. Array
-@@ -3213,7 +3326,10 @@
+@@ -3213,7 +3363,10 @@
                      // SAFETY: objc2 typed binding; the encoder retains the
                      // texture into the command buffer's resource set.
                      unsafe {
@@ -272,47 +319,79 @@
      // A nil drawable means `nextDrawable` exhausted its timeout; self-dump
      // the ring on the onset and on recovery so an intermittent stall is
      // captured in the log without manual timing.
-@@ -1021,6 +1043,22 @@
+@@ -1021,32 +1043,59 @@
          return true;
      };
  
-+    // Vela Lab: never compile a pipeline or wait for either drawable
-+    // under the pending-frames lock. The game keeps the later drawable.
++    // Compile optional pipelines and reserve the second command buffer
++    // outside the pending-frames lock. Allocation failure keeps one real frame.
 +    let mut frame = command::prepare_frame(&drawable, queue, attachment.as_deref());
-+    let (drawable, extra) = if frame.pair {
-+        let start = Instant::now();
-+        let real = layer.nextDrawable();
-+        frame.second_ns = u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX);
-+        match real {
-+            Some(real) => (real, Some(drawable)),
-+            None => (drawable, None),
-+        }
-+    } else {
-+        (drawable, None)
-+    };
-+    drawable_wait_ns = drawable_wait_ns.saturating_add(frame.second_ns);
-+    frame.queued = ready_at.elapsed().as_secs_f64();
++    let second = if frame.pair { diagnostics::command_buffer(queue) } else { None };
      let mut inner = state.lock();
      let Ok((source, cb)) = present_inputs(&inner, queue, seq) else {
          pop_and_drop(&mut inner, state);
-@@ -1029,6 +1067,8 @@
-     let paced = command::encode_present(
-         &cb,
-         &drawable,
-+        &frame,
-+        extra.as_deref(),
-         &PresentEncode {
-             record,
-             attachment: attachment.as_ref(),
-@@ -1041,7 +1081,7 @@
+         return true;
+     };
+-    let paced = command::encode_present(
+-        &cb,
+-        &drawable,
+-        &PresentEncode {
+-            record,
+-            attachment: attachment.as_ref(),
+-            source: &source,
+-            seq,
+-            drawable_wait_ns,
+-        },
+-    );
++    let mut args = PresentEncode {
++        record,
++        attachment: attachment.as_ref(),
++        source: &source,
++        seq,
++        drawable_wait_ns,
++    };
++    frame.queued = ready_at.elapsed().as_secs_f64();
++    command::encode_history(&cb, &drawable, &mut frame, second.is_some(), &args);
++    let (drawable, cb) = if let Some(next) = second.filter(|_| frame.period > 0.0) {
++        // Submit the intermediate now, before the next drawable is free.
++        // The first pass finishes reading the guest on this same queue,
++        // like an upstream snapshot. Only this thread can pop the packet.
++        // The registered real buffer below fences both passes, even if
++        // the second drawable times out or changes format.
++        super::upscale::retire_evicted(&cb, record.upscale());
++        cb.commit();
++        drop(inner);
++        drop(drawable);
++        let at = Instant::now();
++        let real = layer.nextDrawable();
++        frame.second_ns = u64::try_from(at.elapsed().as_nanos()).unwrap_or(u64::MAX);
++        drawable_wait_ns = drawable_wait_ns.saturating_add(frame.second_ns);
++        args.drawable_wait_ns = drawable_wait_ns;
++        inner = state.lock();
++        (real, next)
++    } else {
++        (Some(drawable), cb)
++    };
++    let presented = drawable.as_deref().and_then(|d| command::encode_present(&cb, d, &frame, &args));
++    frame.track_real(&cb, drawable.as_deref().filter(|_| presented.is_some()), drawable_wait_ns);
++    let paced = presented.unwrap_or(false);
+     // A present that waits for the display finishes its frame once it is on
      // screen: its mark moves into the drawable's presented handler, which
      // also tells the window's record whether the display showed it. Any
      // other mark stays on the packet and resolves when the packet drops below.
 -    if paced {
-+    if paced || attachment.as_ref().is_some_and(|a| a.displays_nothing()) {
++    if let Some(drawable) = drawable.as_deref().filter(|_| presented.is_some())
++        && (paced || attachment.as_ref().is_some_and(|a| a.displays_nothing()))
++    {
          let mark = inner
              .pending
              .front_mut()
+             .and_then(|packet| packet.mark.take());
+-        resolve_when_presented(&drawable, mark, attachment);
++        resolve_when_presented(drawable, mark, attachment);
+     }
+     super::upscale::retire_evicted(&cb, record.upscale());
+     commit_present(record, &cb, seq);
 --- a/unix/unix/src/metal/upscale.rs
 +++ b/unix/unix/src/metal/upscale.rs
 @@ -448,6 +448,14 @@

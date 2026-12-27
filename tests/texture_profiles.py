@@ -100,10 +100,10 @@ with tempfile.TemporaryDirectory() as folder:
     assert gen["VELA_TEXTURE_INTERPOLATE"]=="1"
     assert ("VELA_TEXTURE_FOCUS" in gen) == window
     assert ("VELA_TEXTURE_FRAMES_ONLY" in gen) != with_model
-    assert gen["MTLD3D_CONFIG"]=="present.maxFrameLatency=3"
+    assert gen["MTLD3D_CONFIG"]=="present.maxFrameLatency=2"
     expected = (";" + scale(85)) if spatial else ""
     assert config(renderScale=85, frameGeneration=True, profile="Вручную", fpsLimit=90,
-                  autoSetup=False)=="present.maxFps=90"+expected+";present.maxFrameLatency=3"
+                  autoSetup=False)=="present.maxFps=90"+expected+";present.maxFrameLatency=2"
     for pct in (100, 0, -50, 49, 90, 125, None, True, "75;present.maxFps=10"):
         assert config(renderScale=pct) is None
     for pct in (85, 75, 50):

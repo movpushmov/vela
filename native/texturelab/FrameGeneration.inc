@@ -90,13 +90,35 @@ void *vela_frame_prepare(const void *draw,const void *cmdQueue,uint32_t microHz,
     return (__bridge_retained void *)s->engine->frame[ticket->index];
 }
 
-// Preserve the game's drawable and timestamp. Only the intermediate is
-// scheduled here. Return its minimum duration for the subsequent real one.
-double vela_frame_encode(const void *lease,const void *buffer,const void *real,
-                         const void *extra,bool copied,double queued,double drawables,double second) {
-    if (!vltActive()) return 0;
+// The real frame reads private history. Keep it alive through the second
+// command buffer, including if the game changes size or the layer disappears.
+void vela_frame_real(const void *lease,const void *buffer,const void *real,
+                     double queued,double drawables,double second) {
+    if (!vltActive()) return;
     vfgWait(queued,drawables,second);
-    vfgWatch((__bridge id<CAMetalDrawable>)real,false);
+    if (real) vfgWatch((__bridge id<CAMetalDrawable>)real,false);
+    if (!lease) return;
+    VFGLease *ticket=(__bridge VFGLease *)lease;
+    VFGSession *s=ticket->session;
+    if (!real) {
+        s->last=0;
+        SET(vfgStatus,VFGTimeout);
+        INC(vfgTimeouts);
+        return;
+    }
+    if (ticket->pair) {
+        id<MTLCommandBuffer> cb=(__bridge id<MTLCommandBuffer>)buffer;
+        [cb addCompletedHandler:^(id<MTLCommandBuffer> done) {
+            if (done.status==MTLCommandBufferStatusError) {
+                atomic_store(&s->failed,true);INC(vfgErrors);SET(vfgStatus,VFGUnavailable);
+            }
+        }];
+    }
+}
+
+// Only the intermediate is scheduled here. A positive interval means
+// the presenter must acquire another drawable for the real frame.
+double vela_frame_encode(const void *lease,const void *buffer,const void *extra) {
     if (!lease) return 0;
     VFGLease *ticket=(__bridge VFGLease *)lease;
     VFGSession *s=ticket->session;
@@ -113,7 +135,8 @@ double vela_frame_encode(const void *lease,const void *buffer,const void *real,
             atomic_store(&s->failed,true);INC(vfgErrors);SET(vfgStatus,VFGUnavailable);
         }
     }];
-    if (!copied || !vfgValid || atomic_load(&s->failed)) {
+    ticket->pair=pair;
+    if (!vfgValid || atomic_load(&s->failed)) {
         s->last=0;SET(vfgStatus,VFGUnavailable);return 0;
     }
     if (![s->engine encode:cb index:ticket->index previous:pair into:mid.texture]) {

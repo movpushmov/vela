@@ -32,7 +32,7 @@ for preferred, system, initial, start, mode, target in (
                TEST_START=start, TEST_MODE=mode, TEST_TARGET=target)
     reports = lab / "Library/Logs/Vela/test-trace/Reports"
     previous = set(reports.glob("*/Report.html"))
-    subprocess.run([str(app), "--check-views", "--check-locale"], env=env, timeout=20, check=True)
+    subprocess.run([str(app), "--check-views", "--check-locale"], env=env, timeout=30, check=True)
     assert library.read_bytes() == original and preference.read_text() == mode
     new = set(reports.glob("*/Report.html")) - previous
     assert len(new) == 1

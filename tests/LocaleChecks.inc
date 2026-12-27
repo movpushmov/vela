@@ -32,10 +32,6 @@ static void localeStep(int index){
         @"ok(find('.modal h2').textContent===(ru?'Магазины Windows':'Windows stores'));click('.modal .close')",
         @"ok(find('[data-act=hudRecord]').textContent===(ru?'Записать отчёт':'Record report'))"
     ];
-    if(!ready||(index==15&&!overlayReady)){
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,100*NSEC_PER_MSEC),dispatch_get_main_queue(),^{localeStep(index);});
-        return;
-    }
     Dict env=NSProcessInfo.processInfo.environment;
     if(index>=steps.count){
         if(![languageMode() isEqual:env[@"TEST_MODE"]]||![languageData()[@"lang"] isEqual:env[@"TEST_TARGET"]])exit(67);
@@ -59,6 +55,8 @@ static void localeStep(int index){
         if(index==14){
             overlayPage=web(YES);overlayVisible=YES;
             emit(@{@"kind":@"hudOpen",@"v":@"frames",@"shortcut":@"⌃⇧V"});
+            afterFirstRender(YES,^{localeStep(index+1);});
+            return;
         }
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,140*NSEC_PER_MSEC),dispatch_get_main_queue(),^{localeStep(index+1);});
     }];

@@ -1,15 +1,40 @@
 // A background rendering test for our own WKWebView. No user events or GUI automation.
+// A ready message only means the bridge is installed. The first main
+// and sheet (or HUD) writes still cross two asynchronous queues. Poll a
+// read-only predicate, then run the assertion and any clicks exactly once.
+static void awaitFixture(BOOL hud,NSTimeInterval deadline,dispatch_block_t next){
+    WKWebView *view=hud?overlayPage:page;
+    if(NSProcessInfo.processInfo.systemUptime>=deadline){
+        fprintf(stderr,"Timed out waiting for the first %s render (bridge %d)\n",
+                hud?"overlay":"library",hud?overlayReady:ready);
+        exit(25);
+    }
+    dispatch_block_t retry=^{
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,50*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+            awaitFixture(hud,deadline,next);
+        });
+    };
+    if(!view || !(hud?overlayReady:ready)){retry();return;}
+    Str probe=hud?@"!!document.querySelector('#main [data-act=hudRecord]')":
+        @"!!document.querySelector('#main aside') && !!document.querySelector('#sheet .modal')";
+    [view evaluateJavaScript:probe completionHandler:^(id value,NSError *error){
+        if(error){fprintf(stderr,"WebKit readiness failed: %s\n",error.description.UTF8String);exit(34);}
+        if([value boolValue])next();else retry();
+    }];
+}
+static void afterFirstRender(BOOL hud,dispatch_block_t next){
+    awaitFixture(hud,NSProcessInfo.processInfo.systemUptime+8,next);
+}
 #include "LibraryChecks.inc"
 static void testTracePipeline(void);
 #include "LocaleChecks.inc"
 static void checkStep(int n);
 static void renderDone(int n){
+    if(n==0||n==5){afterFirstRender(n==5,^{checkStep(n);});return;}
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,180*NSEC_PER_MSEC),dispatch_get_main_queue(),^{checkStep(n);});
 }
 static void checkStep(int n){
-    if(n==0&&!ready){renderDone(0);return;}
     WKWebView *webview=n==5?overlayPage:page;
-    if(n==5&&!overlayReady){renderDone(5);return;}
     [webview evaluateJavaScript:@"document.body.innerText + (document.querySelector('#sheet [name=nativePanels]')?.checked ? ' [on]' : ' [off]')" completionHandler:^(id value,NSError *error){
         Str s=string(value);NSArray *expected=@[([NSProcessInfo.processInfo.arguments containsObject:@"--preview-library"]?L(@"associate.title"):@"Назначить Vela"),([NSProcessInfo.processInfo.arguments containsObject:@"--preview-library"]?L(@"library.title").uppercaseString:@"Открывать .exe в Vela"),@"Расширенные настройки",@"Играть",@"Запустить программу с сохранёнными настройками",@"Записать отчёт",@"Играть",@"[off]",@"Играть",@"[on]"];
         if(error||![s containsString:expected[n]]){fprintf(stderr,"state %d missing %s: %s %s\n",n,[expected[n]UTF8String],s.UTF8String,error.description.UTF8String);exit(34);}
@@ -60,7 +85,8 @@ static void playDevice(int stage) {
 }
 static void checkViews(void){
     if([NSProcessInfo.processInfo.arguments containsObject:@"--check-locale"]){
-        [delegate installMenu];page=web(NO);[page setFrameSize:NSMakeSize(995,705)];localeStep(0);return;
+        [delegate installMenu];page=web(NO);[page setFrameSize:NSMakeSize(995,705)];
+        afterFirstRender(NO,^{localeStep(0);});return;
     }
     if([NSProcessInfo.processInfo.arguments containsObject:@"--check-install"]){checkInstallUI();return;}
     if([NSProcessInfo.processInfo.arguments containsObject:@"--check-runtime"]){
@@ -75,13 +101,13 @@ static void checkViews(void){
             emit(@{@"kind":@"chosen",@"v":@"choose",@"paths":@[path]});
             emit(@{@"kind":@"play"});
         }else{
-            page=web(NO);playDevice(0);
+            page=web(NO);afterFirstRender(NO,^{playDevice(0);});
         }
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,40*NSEC_PER_SEC),dispatch_get_main_queue(),^{fprintf(stderr,"Run timed out\n");exit(50);});
         return;
     }
     page=web(NO);
     if([NSProcessInfo.processInfo.arguments containsObject:@"--small"])[page setFrameSize:NSMakeSize(995,705)];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,15*NSEC_PER_SEC),dispatch_get_main_queue(),^{fprintf(stderr,"Ready %d, render timed out\n",ready);exit(25);});
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,45*NSEC_PER_SEC),dispatch_get_main_queue(),^{fprintf(stderr,"Ready %d, render timed out\n",ready);exit(25);});
     renderDone(0);
 }

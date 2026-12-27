@@ -21,6 +21,17 @@ codesign -dv --verbose=2 "$base/Contents/Resources/wine/wine.app" 2>&1 | grep -F
 [[ "$(shasum -a 256 "$archive" | cut -d' ' -f1)" == 2fba6cc8849ae568341da6a8887352857026cd0608b3468d78cf1e8b51d196f5 ]]
 # Compile into scratch space, then publish only the signed application.
 stage=$(mktemp -d "$destination:h/.vela-textures.XXXXXXXX")
+# A partial Wine copy can occupy nearly a gigabyte. Clean only the
+# private directory this invocation created, including on build errors.
+stageIdentity=$(stat -f '%d:%i' "$stage")
+function retire_lab_stage() {
+    if [[ -d "$stage" && ! -L "$stage" && "$stage:h" == "$destination:h" &&
+          "$stage:t" == .vela-textures.???????? &&
+          "$(stat -f '%d:%i' "$stage")" == "$stageIdentity" ]]; then
+        rm -rf -- "$stage"
+    fi
+}
+trap 'retire_lab_stage' EXIT
 app="$stage/Vela MetalFX.app"
 c="$app/Contents"
 r="$c/Resources"
@@ -90,4 +101,5 @@ codesign --verify --deep --strict "$r/wine/wine.app"
 mv "$app" "$destination"
 unlink "$stage/VelaDigests.h"
 rmdir "$stage"
+trap - EXIT
 print "Ready: $destination"

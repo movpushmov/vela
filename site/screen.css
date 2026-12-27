@@ -177,7 +177,8 @@ h1 span {
 
 /* Feature stories */
 .features, .report, .graphics, .questions {margin-top: var(--gap)}
-.features {text-align: center; margin-top: calc(var(--gap) * .78)}
+/* Keep the section above the part of the sky that extends past a small library image. */
+.features {position: relative; text-align: center; margin-top: calc(var(--gap) * .78)}
 .columns {display: grid; grid-template-columns: repeat(3, 1fr); text-align: left; gap: 6%; margin-top: 63px}
 .columns article {border-top: 1px solid var(--line); padding-top: 26px}
 .columns .ic {font-size: 29px; color: var(--heat); stroke-width: 1.45; margin-bottom: 20px}

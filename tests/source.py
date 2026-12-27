@@ -92,6 +92,11 @@ def main():
             image.write_bytes(original + b"metadata")
             reject(source.read_sources)
             image.write_bytes(original)
+            for name in source.SITE_ASSETS:
+                asset = tree / name
+                asset.write_bytes(sources[name] + b"metadata")
+                reject(source.read_sources)
+                asset.write_bytes(sources[name])
             extra = tree / "Library.json"
             extra.write_text("{}")
             reject(source.read_sources, True)

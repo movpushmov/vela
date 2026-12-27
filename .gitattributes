@@ -3,6 +3,9 @@
 *.te text eol=lf
 *.strings text eol=lf
 *.png binary
+*.webp binary
+*.woff2 binary
+site/fonts/OFL.txt -text -whitespace
 # Preserve third-party license text and patch context verbatim.
 licenses/* -text -whitespace
 assets/DXVK-*.txt -text -whitespace

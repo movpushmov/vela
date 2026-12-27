@@ -30,6 +30,10 @@ Apple's development tools and frameworks, [MinGW-w64](https://www.mingw-w64.org/
 
 Steam, Epic Games, GOG and the App Store belong to their respective owners. Vela is independent. The README previews use fictitious games and original illustrations. No store game binaries, player accounts, user profiles or private compatibility catalogs are included.
 
+### Website
+
+The landing page uses [Manrope](https://github.com/googlefonts/manrope) by the Manrope Project Authors. The unmodified Latin and Cyrillic variable subsets come from Google Fonts (v23) and keep their [SIL Open Font License 1.1](site/fonts/OFL.txt). The three fictional game covers were made with OpenAI image generation for this demo. Store and platform marks identify their respective services. Website assets are separate from the macOS app.
+
 ### Distribution scope
 
 The app includes Mach9, Sparkle and the DXVK components described above. Valve's bootstrap is excluded from the app and release archives. Before distributing any app bundle separately, review the exact versions and redistribution terms, retain their notices, arrange corresponding sources where required, and resolve permissions for proprietary components. The source packaging command produces only the public Vela sources.

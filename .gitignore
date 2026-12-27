@@ -48,6 +48,9 @@ __pycache__/
 *.jpg
 *.jpeg
 *.webp
+!site/art/orbital.webp
+!site/art/slipstream.webp
+!site/art/compass.webp
 *.heic
 *.mp4
 *.mov

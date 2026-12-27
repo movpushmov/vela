@@ -21,11 +21,22 @@ PUBLIC_IMAGES = {
     "docs/library.ru.png": "92eb1a5025e4e6bc951f370ff681bcce21482ba03dc527bd69cebb749d3a3e18",
 }
 
+# The site has its own reviewed static assets. Never implicitly allow media.
+SITE_ASSETS = {
+    "site/art/compass.webp": "6454a1c22b36a144ec63a9a09fc4b0fea2d9f8e100c2ff99f1215a59eb34a850",
+    "site/art/orbital.webp": "c09cfddfac4a3da9a286d6d162d312e326b4be7dc6cb537c78abb903b592169b",
+    "site/art/slipstream.webp": "25fa9dca24f09a9b124c53a5df52b86cad299cc4b986ea7967bf99dab6839068",
+    "site/fonts/manrope-cyrillic.woff2": "93bef303b8220d2f59dbe8db119891c9f38d94f48a26d373c28256fb2b50cba7",
+    "site/fonts/manrope-latin.woff2": "8bd97e6bbbc1f602a8f791530eed1064c9a357d5731bbc76e3fc587fb068728f",
+}
+
 # Explicit entries protect the source archive even if a build, an IDE or a local
 # Wine installation creates extra files alongside these sources.
 GROUPS = {
     "": ".gitattributes .gitignore README.md README.ru.md CONTRIBUTING.md Info.plist build.sh".split() + list(NOTICES),
     ".github/workflows": ["release.yml"],
+    "site/art": ["orbital.webp", "slipstream.webp", "compass.webp"],
+    "site/fonts": ["manrope-latin.woff2", "manrope-cyrillic.woff2", "OFL.txt"],
     "docs": ["Guide.ru.md", "TextureLab.md", *(Path(name).name for name in PUBLIC_IMAGES)],
     "src": """actions.te automatic.te base.te catalog.te companions.te compatibility.te
         installer.te launch.te library.te main.te overlay.te programs.te stores.te
@@ -103,6 +114,9 @@ def read_sources(strict=False):
         if name in PUBLIC_IMAGES:
             if not data.startswith(b"\x89PNG\r\n\x1a\n") or hashlib.sha256(data).hexdigest() != PUBLIC_IMAGES[name]:
                 raise SystemExit(f"Unreviewed documentation image: {name}")
+        elif name in SITE_ASSETS:
+            if hashlib.sha256(data).hexdigest() != SITE_ASSETS[name]:
+                raise SystemExit(f"Unreviewed website asset: {name}")
         else:
             inspect_text(name, data)
         check_paths(path)

@@ -7,6 +7,7 @@ import plistlib
 import sys
 import tempfile
 import unittest
+from zipfile import ZipFile, ZipInfo
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -53,6 +54,39 @@ class Releases(unittest.TestCase):
         for path in ("README.md", "README.ru.md"):
             self.assertIn(b"badge/source-9.10.11-", stamped[path])
         self.assertEqual(original, release.source.read_sources())
+
+    def test_mach9_notice_in_update_archive(self):
+        # Reproduce ditto's layout. Files below the share symlink are only
+        # stored inside wine.app. The ZIP reader must not follow any link.
+        version = release.INFO["CFBundleShortVersionString"]
+        files = release.stamped_sources(version, release.source.read_sources())
+        with tempfile.TemporaryDirectory() as tmp, patch.object(release, "DIST", Path(tmp)):
+            folder = Path(tmp)
+            with ZipFile(folder / release.source_name(version), "w") as src:
+                for name, contents in files.items():
+                    src.writestr("Vela/" + name, contents)
+            root = "Vela.app/Contents/Resources/wine/"
+            target = "wine.app/Contents/SharedSupport/wine/share"
+            member = root + target + "/licenses/SOURCES.md"
+            link = ZipInfo(root + "share")
+            link.create_system = 3
+            link.external_attr = 0o120777 << 16
+            notice = folder / "Mach9-SOURCES.md"
+            notice.write_bytes(b"upstream notice")
+            for path in (member, root + "share/licenses/SOURCES.md"):
+                with ZipFile(folder / release.app_name(version), "w") as app:
+                    app.writestr("Vela.app/Contents/Info.plist", files["Info.plist"])
+                    app.writestr(link, target)
+                    app.writestr(path, b"upstream notice")
+                if path == member:
+                    release.verify_archives(version)
+                    notice.write_bytes(b"modified")
+                    with self.assertRaisesRegex(SystemExit, "Mach9 source notice"):
+                        release.verify_archives(version)
+                    notice.write_bytes(b"upstream notice")
+                else:
+                    with self.assertRaisesRegex(SystemExit, "Mach9 source notice"):
+                        release.verify_archives(version)
 
     def test_feed(self):
         fake = base64.b64encode(bytes(64))

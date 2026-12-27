@@ -23,6 +23,8 @@ NAMESPACE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 VERSION = re.compile(r"[1-9][0-9]?\.(?:0|[1-9][0-9]?)\.(?:0|[1-9][0-9]?)")
 PROJECT = BASE / "build/release/Vela"
 DIST = BASE / "dist"
+# Mach9's wine/share is a symlink. ZipFile indexes the physical entry only.
+MACH9_NOTICE = "Contents/Resources/wine/wine.app/Contents/SharedSupport/wine/share/licenses/SOURCES.md"
 INFO = plistlib.loads((BASE / "Info.plist").read_bytes())
 
 
@@ -192,8 +194,8 @@ def package(version):
     # The Linux publisher cannot mount APFS. Pass the exact tested digest separately
     # from the artifact so replacing the DMG together with its checksums also fails.
     output("dmg_sha256", digest(image))
-    sources = app / "Contents/Resources/wine/share/licenses/SOURCES.md"
-    shutil.copyfile(sources, DIST / "Mach9-SOURCES.md")
+    shutil.copyfile(app / MACH9_NOTICE, DIST / "Mach9-SOURCES.md")
+    verify_archives(version)
 
 
 def signing_tools(folder):
@@ -283,7 +285,13 @@ def verify(version):
         verify_signature(payload, signature)
     app = DIST / app_name(version)
     verify_signature(app, feed_item(xml, version, app.stat().st_size))
-    with ZipFile(app) as a, ZipFile(DIST / source_name(version)) as src:
+    verify_archives(version)
+    print(f"Verified Sparkle feed, update ZIP, installer DMG, source and SHA-256 checksums for Vela {version}")
+
+
+def verify_archives(version):
+    """Run before signing on macOS and again after downloading on the publisher."""
+    with ZipFile(DIST / app_name(version)) as a, ZipFile(DIST / source_name(version)) as src:
         require(all(name.startswith("Vela.app/") and not name.lower().endswith("/steamcmd.exe")
                     and ".." not in Path(name).parts for name in a.namelist()), "Unexpected app archive contents")
         require(sorted(src.namelist()) == ["Vela/" + name for name in source.MANIFEST],
@@ -291,12 +299,12 @@ def verify(version):
         expected = stamped_sources(version, source.read_sources())
         require(all(src.read("Vela/" + name) == data for name, data in expected.items()),
                 "Release sources do not match this commit")
-        require(a.read("Vela.app/Contents/Resources/wine/share/licenses/SOURCES.md") ==
+        notice = "Vela.app/" + MACH9_NOTICE
+        require(a.namelist().count(notice) == 1 and a.read(notice) ==
                 (DIST / "Mach9-SOURCES.md").read_bytes(), "Mach9 source notice differs from the app")
         info = a.read("Vela.app/Contents/Info.plist")
         require(info == src.read("Vela/Info.plist"), "App and source plists differ")
         verify_plist(plistlib.loads(info), version)
-    print(f"Verified Sparkle feed, update ZIP, installer DMG, source and SHA-256 checksums for Vela {version}")
 
 
 if __name__ == "__main__":

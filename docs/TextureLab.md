@@ -141,7 +141,10 @@ open -g -n "build/lab/Vela Background.app" --args --preview-lab
 
 The small preview uses its own Metal drawable at the requested output resolution.
 It shows the game's frames without recording the screen, typing, loading a save
-or taking over the pointer. Its close button asks Wine to quit normally.
+or taking over the pointer. It follows desktop changes. Its close button
+asks Wine to quit normally. If the preview is covered or stops presenting,
+rolling rates clear and comparison reports flag the interruption. A missing
+display timestamp alone cannot diagnose a slowdown in the game.
 Use a separate test fixture to navigate game menus. Preview timings include the
 window compositor and may differ from a focused fullscreen run.
 

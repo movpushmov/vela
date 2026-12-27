@@ -128,7 +128,8 @@ double vela_frame_encode(const void *lease,const void *buffer,const void *extra)
     id<MTLCommandBuffer> cb=(__bridge id<MTLCommandBuffer>)buffer;
     id<CAMetalDrawable> mid=(__bridge id<CAMetalDrawable>)extra;
     uint64_t now=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-    bool pair=ticket->pair && mid && vfgRecent(s->last,now);
+    bool expected=ticket->pair;
+    bool pair=expected && mid && vfgRecent(s->last,now);
     // mtld3d may use unretained command buffers. Keep all history, fields
     // and pipeline objects alive until GPU completion, including on resize.
     double issued=CACurrentMediaTime();
@@ -146,7 +147,11 @@ double vela_frame_encode(const void *lease,const void *buffer,const void *extra)
         s->last=0;INC(vfgErrors);SET(vfgStatus,VFGUnavailable);return 0;
     }
     s->last=now;s->next=1-ticket->index;
-    if (!pair) {SET(vfgStatus,ticket->pair?VFGTimeout:VFGPriming);return 0;}
+    if (!pair) {
+        if (expected) INC(vfgTimeouts);
+        SET(vfgStatus,expected?VFGTimeout:VFGPriming);
+        return 0;
+    }
     // Leave a small scheduling margin before the next display tick. Metal
     // rounds a missed minimum-duration deadline up to a later refresh.
     double interval=0.91/s->hz;

@@ -406,11 +406,13 @@ fn backgroundPicker(g:&Json):string{
 }
 fn generationReport(stats:&Json):string{
     let p=val(stats,"presentation");let state=str(p,"state");
-    if state=="" || state=="off"{return "";}
-    if state=="paused"{return "<p>"+esc(tr("frame.showOriginal"))+"</p>";}
+    if state==""{return "";}
+    if yes(p,"stale"){return "<p>"+esc(tr("frame.noOutput"))+"</p>";}
+    if state=="off"{return "";}
+    if state=="paused"{return "<div class='labRow framePath'><span>"+esc(tr("frame.showOriginal"))+"</span><strong>"+(num(p,"displayFPS")>0?toString(num(p,"displayFPS"))+" FPS":"—")+"</strong></div>";}
     if state=="display"{return "<p>"+esc(tr("frame.displayLimit"))+"</p>";}
     if state=="format" || state=="unavailable"{return "<p>"+esc(tr("frame.bypass"))+"</p>";}
-    if state!="active" || num(p,"displayFPS")==0{return "<p>"+esc(tr("frame.wait"))+"</p>";}
+    if state!="active" || num(p,"displayFPS")==0{return "<p>"+esc(tr("frame.priming"))+"</p>";}
     let game=esc(tr("frame.game"))+" "+toString(num(p,"gameFPS"));
     let output=esc(tr("frame.display"))+" "+toString(num(p,"displayFPS"));
     return "<div class='labRow framePath'><span>"+esc(tr("frame.generation"))+"</span><strong>"+game+" · "+output+" FPS</strong></div>";

@@ -10,8 +10,9 @@ static _Atomic unsigned vfgStatus, vfgRate, vfgErrors, vfgTimeouts;
 static _Atomic uint64_t vfgGeneration;
 enum { VFGHistory=512, VFGBins=257 };
 typedef struct {
-    double settleUntil;
-    uint64_t recent;
+    double settleUntil, lastArrival;
+    uint64_t recent, visibilityChanges;
+    bool occluded;
     double first, last, latencyMS[2], lastShown[VFGHistory];
     uint64_t submitted[2], shown[2], dropped[2], duplicate, unordered, ticks[VFGBins], late, missed;
     double queueMS, drawableMS, secondMS, gpuWaitMS, gpuRunMS;
@@ -29,6 +30,20 @@ static void vfgCompare(bool paused) {
     // Exclude already queued images from the new rolling HUD. Keep the
     // cumulative presentation counters intact for before/after reports.
     vfgCounters.settleUntil=CACurrentMediaTime()+.12;
+    os_unfair_lock_unlock(&vfgStatsLock);
+}
+
+// Only explicit previews report AppKit occlusion. A covered window can
+// keep rendering while Metal discards every presentation. Do not keep
+// showing the last good rate, or join the two sides of such a break.
+static void vfgVisibility(bool visible) {
+    os_unfair_lock_lock(&vfgStatsLock);
+    if (vfgCounters.occluded==visible) {
+        vfgCounters.occluded=!visible;
+        ++vfgCounters.visibilityChanges;
+        vfgCounters.recent=0;
+        vfgCounters.settleUntil=CACurrentMediaTime()+.12;
+    }
     os_unfair_lock_unlock(&vfgStatsLock);
 }
 
@@ -57,7 +72,8 @@ static void vfgRecord(double shown,double issued,bool generated) {
         } else s->first=shown;
         s->shown[generated]++;
         s->last=shown;
-        if (shown>=s->settleUntil) ++s->recent;
+        s->lastArrival=CACurrentMediaTime();
+        if (!s->occluded && shown>=s->settleUntil) ++s->recent;
     }
     os_unfair_lock_unlock(&vfgStatsLock);
 }
@@ -91,11 +107,13 @@ static void vfgWatch(id<MTLDrawable> drawable,bool generated) {
     }];
 }
 
-static NSDictionary *vfgReport(void) {
+static NSDictionary *vfgReportAt(double now) {
     os_unfair_lock_lock(&vfgStatsLock);
     VFGCounters s=vfgCounters;
     os_unfair_lock_unlock(&vfgStatsLock);
     uint64_t count=s.shown[0]+s.shown[1];
+    bool stale=s.occluded || (count && now-s.lastArrival>.5);
+    if (stale) s.recent=0;
     unsigned displayed=0,game=0;
     double elapsed=0;
     // Count intervals with their right endpoints. A 2 second window also
@@ -111,6 +129,7 @@ static NSDictionary *vfgReport(void) {
     for (unsigned i=0;i<VFGBins;i++) [bins addObject:@(s.ticks[i])];
     NSArray *states=@[@"off",@"display",@"format",@"priming",@"active",@"unavailable",@"timeout",@"paused"];
     return @{@"generation":@(GET(vfgGeneration)),@"state":states[GET(vfgStatus)],@"refresh":@(GET(vfgRate)),@"errors":@(GET(vfgErrors)),
+             @"occluded":@(s.occluded),@"stale":@(stale),@"visibilityChanges":@(s.visibilityChanges),
              @"game":@(s.shown[0]),@"generated":@(s.shown[1]),
              @"submitted":@(s.submitted[0]),@"interpolated":@(s.submitted[1]),
              @"timeouts":@(GET(vfgTimeouts)),@"duplicates":@(s.duplicate),@"missedRefreshes":@(s.missed),
@@ -122,4 +141,8 @@ static NSDictionary *vfgReport(void) {
              @"displayFPS":@(elapsed>0?round(displayed/elapsed):0),
              @"elapsed":@(s.last-s.first),@"intervalsQuarterMS":bins,
              @"gameWaitMS":@(s.latencyMS[0]),@"generatedWaitMS":@(s.latencyMS[1])};
+}
+
+static NSDictionary *vfgReport(void) {
+    return vfgReportAt(CACurrentMediaTime());
 }

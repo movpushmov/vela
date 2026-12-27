@@ -11,6 +11,10 @@
 @end
 
 @implementation VLTPreview
+- (void)windowDidChangeOcclusionState:(NSNotification *)notification {
+    if (notification.object==panel)
+        vfgVisibility((panel.occlusionState & NSWindowOcclusionStateVisible)!=0);
+}
 - (BOOL)windowShouldClose:(NSWindow *)sender {
     (void)sender;
     // Route the close button to the Wine application's normal quit path.
@@ -52,7 +56,8 @@ static void vltOpenPreview(VLTPreview *preview,id<MTLDevice> device,CGSize size)
         panel.becomesKeyOnlyIfNeeded=YES;
         panel.hidesOnDeactivate=NO;
         panel.level=NSFloatingWindowLevel;
-        panel.collectionBehavior=NSWindowCollectionBehaviorIgnoresCycle | NSWindowCollectionBehaviorFullScreenAuxiliary;
+        panel.collectionBehavior=NSWindowCollectionBehaviorIgnoresCycle |
+            NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
         panel.animationBehavior=NSWindowAnimationBehaviorNone;
         panel.title=@"Vela MetalFX";
         CAMetalLayer *layer=CAMetalLayer.layer;
@@ -65,8 +70,9 @@ static void vltOpenPreview(VLTPreview *preview,id<MTLDevice> device,CGSize size)
         panel.contentView.wantsLayer=YES;
         panel.contentView.layer=layer;
         layer.drawableSize=size;
-        [panel orderFrontRegardless];
         preview->panel=panel;
+        [panel orderFrontRegardless];
+        vfgVisibility((panel.occlusionState & NSWindowOcclusionStateVisible)!=0);
         preview->surface=layer;
         atomic_store(&preview->ready,true);
     });

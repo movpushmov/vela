@@ -83,24 +83,26 @@ static void sample(Run *s,Dict point){
     double now=NSDate.date.timeIntervalSince1970;
     if([point[@"time"]doubleValue]<=[s.samples.lastObject[@"time"]doubleValue])return;
 #ifdef VELA_TEXTURE_LAB
-    if (s.spec[@"env"][@"VELA_TEXTURE_INTERPOLATE"]) {
+    if (s.spec[@"env"][@"VELA_TEXTURE_INTERPOLATE"] || s.spec[@"env"][@"VELA_TEXTURE_FOCUS"]) {
         // A fresh rolling window of drawable timestamps supplements the
         // host trace. Never derive either number by multiplying a rate.
         Dict stats=decodeData(bytes(textureStats(s.key,s.started)));
         Dict present=[stats isKindOfClass:NSDictionary.class]?stats[@"presentation"]:nil;
         if ([present isKindOfClass:NSDictionary.class] &&
-            ([present[@"state"] isEqual:@"active"] || [present[@"state"] isEqual:@"paused"]) &&
+            ([present[@"state"] isEqual:@"active"] || [present[@"state"] isEqual:@"paused"] || [present[@"state"] isEqual:@"off"]) &&
             [stats[@"pid"] isKindOfClass:NSNumber.class] && [stats[@"pid"] intValue]==s.pid &&
             [present[@"displayFPS"] isKindOfClass:NSNumber.class] &&
-            [present[@"gameFPS"] isKindOfClass:NSNumber.class] &&
-            [present[@"displayFPS"] doubleValue]>0 && [present[@"gameFPS"] doubleValue]>0) {
+            [present[@"gameFPS"] isKindOfClass:NSNumber.class]) {
             NSMutableDictionary *sample=[point mutableCopy];
-            sample[@"gameFPS"]=present[@"gameFPS"];
-            sample[@"displayFPS"]=present[@"displayFPS"];
-            sample[@"frameMode"]=present[@"state"];
+            if ([present[@"displayFPS"] doubleValue]>0 && [present[@"gameFPS"] doubleValue]>0) {
+                sample[@"gameFPS"]=present[@"gameFPS"];
+                sample[@"displayFPS"]=present[@"displayFPS"];
+            }
+            sample[@"frameMode"]=[present[@"state"] isEqual:@"off"]?@"paused":present[@"state"];
+            if ([present[@"stale"] isEqual:@YES]) sample[@"presentStalled"]=@YES;
             // Store cumulative counters. Reports can average complete intervals
             // without counting a repeated snapshot twice or mixing A/B phases.
-            for (Str name in @[@"generation",@"elapsed",@"game",@"generated",@"late",@"missedRefreshes"])
+            for (Str name in @[@"generation",@"elapsed",@"game",@"generated",@"late",@"missedRefreshes",@"visibilityChanges",@"gameDrops",@"generatedDrops"])
                 if ([present[name] isKindOfClass:NSNumber.class])
                     sample[[@"present_" stringByAppendingString:name]]=present[name];
             point=sample;

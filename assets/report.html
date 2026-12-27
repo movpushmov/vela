@@ -19,7 +19,11 @@ const dual=pts.some(p=>Number.isFinite(p.gameFPS)&&Number.isFinite(p.displayFPS)
 const rates=dual?['gameFPS','displayFPS']:[];
 const labels=dual?[msg('report.gameFPS'),msg('report.displayFPS')]:[];
 const mode=p=>p.frameMode==='active'?msg('report.generated'):p.frameMode==='paused'?msg('report.original'):'—';
-const gap=(p,prev)=>p.time-p.duration-prev.time>.3;
+const interrupted=(p,prev)=>p.presentStalled||prev.presentStalled||
+ p.present_visibilityChanges!==prev.present_visibilityChanges;
+const gap=(p,prev)=>p.time-p.duration-prev.time>.3||interrupted(p,prev);
+if(pts.some((p,i)=>p.presentStalled||(i&&interrupted(p,pts[i-1]))))
+ document.querySelector('p').append(document.createElement('br'),msg('report.outputBreak'));
 if(dual){
  document.querySelector('#fps').textContent=labels[1];
  document.querySelector('#gameRate').textContent='　 🟣 '+labels[0];

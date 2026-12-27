@@ -223,6 +223,20 @@ static void pacingChecks(void) {
     stats=vfgReport();
     assert([stats[@"gameFPS"] intValue]==90 && [stats[@"displayFPS"] intValue]==90);
     assert([stats[@"generated"] intValue]==432);
+    // Repeated snapshots during a compositor outage must not report the
+    // last good rate or add new frames. A return starts a fresh window.
+    stats=vfgReportAt(CACurrentMediaTime()+1);
+    assert([stats[@"stale"] boolValue] && [stats[@"displayFPS"] intValue]==0);
+    vfgVisibility(false);vfgVisibility(false);
+    vfgRecord(now+3,now+2.99,false);
+    stats=vfgReport();
+    assert([stats[@"visibilityChanges"] intValue]==1 && [stats[@"occluded"] boolValue]);
+    assert([stats[@"gameFPS"] intValue]==0 && [stats[@"stale"] boolValue]);
+    vfgVisibility(true);
+    for (int n=0;n<=60;n++) vfgRecord(now+4+n/60.,now+4+n/60.-.01,false);
+    stats=vfgReport();
+    assert([stats[@"visibilityChanges"] intValue]==2 && ![stats[@"occluded"] boolValue]);
+    assert(![stats[@"stale"] boolValue] && [stats[@"displayFPS"] intValue]==60);
     vfgCompare(false);
     assert(GET(vfgGeneration)==2 && ![vfgReport()[@"gameFPS"] intValue]);
     puts("Refresh limits, gaps, independent counters and live A/B switching passed");

@@ -8,7 +8,9 @@ static _Atomic unsigned vfgStatus, vfgRate, vfgErrors;
 enum { VFGHistory=512, VFGBins=257 };
 typedef struct {
     double first, last, latencyMS[2], lastShown[VFGHistory];
-    uint64_t shown[2], dropped[2], unordered, ticks[VFGBins], late;
+    uint64_t submitted[2], shown[2], dropped[2], duplicate, unordered, ticks[VFGBins], late, missed;
+    double queueMS, drawableMS, secondMS, gpuWaitMS, gpuRunMS;
+    uint64_t gpuSamples;
     bool generated[VFGHistory];
 } VFGCounters;
 static os_unfair_lock vfgStatsLock=OS_UNFAIR_LOCK_INIT;
@@ -19,7 +21,9 @@ static void vfgRecord(double shown,double issued,bool generated) {
     VFGCounters *s=&vfgCounters;
     if (!(shown>0) || !isfinite(shown)) {
         s->dropped[generated]++;
-    } else if (shown<=s->last) {
+    } else if (shown==s->last) {
+        s->duplicate++;
+    } else if (shown<s->last) {
         s->unordered++;
     } else {
         uint64_t slot=(s->shown[0]+s->shown[1])%VFGHistory;
@@ -29,6 +33,10 @@ static void vfgRecord(double shown,double issued,bool generated) {
         if (s->last>0) {
             double ms=(shown-s->last)*1000;
             s->ticks[(unsigned)MIN(VFGBins-1,round(ms*4))]++;
+            // Count cadence gaps even if every submitted drawable completed.
+            // This is an estimate against nominal refresh, including long pauses.
+            unsigned hz=GET(vfgRate);
+            if (hz && ms*hz>=1500.0) s->missed+=(uint64_t)round(ms*hz/1000.0)-1;
             if (ms>33.3333) s->late++;
         } else s->first=shown;
         s->shown[generated]++;
@@ -37,7 +45,29 @@ static void vfgRecord(double shown,double issued,bool generated) {
     os_unfair_lock_unlock(&vfgStatsLock);
 }
 
+static void vfgWait(double queued,double drawables,double second) {
+    os_unfair_lock_lock(&vfgStatsLock);
+    vfgCounters.queueMS+=MAX(0,queued)*1000;
+    vfgCounters.drawableMS+=MAX(0,drawables)*1000;
+    vfgCounters.secondMS+=MAX(0,second)*1000;
+    os_unfair_lock_unlock(&vfgStatsLock);
+}
+
+// Buffer timing is the presentation pass only, including any spatial scaling.
+// On some devices the driver cannot provide a GPU timestamp for every pass.
+static void vfgGPU(double issued,double start,double end) {
+    if (!(issued>0 && start>=issued && end>=start) || !isfinite(end)) return;
+    os_unfair_lock_lock(&vfgStatsLock);
+    vfgCounters.gpuWaitMS+=(start-issued)*1000;
+    vfgCounters.gpuRunMS+=(end-start)*1000;
+    vfgCounters.gpuSamples++;
+    os_unfair_lock_unlock(&vfgStatsLock);
+}
+
 static void vfgWatch(id<MTLDrawable> drawable,bool generated) {
+    os_unfair_lock_lock(&vfgStatsLock);
+    vfgCounters.submitted[generated]++;
+    os_unfair_lock_unlock(&vfgStatsLock);
     double start=CACurrentMediaTime();
     [drawable addPresentedHandler:^(id<MTLDrawable> shown) {
         vfgRecord(shown.presentedTime,start,generated);
@@ -65,6 +95,10 @@ static NSDictionary *vfgReport(void) {
     NSArray *states=@[@"off",@"display",@"format",@"priming",@"active",@"unavailable",@"timeout"];
     return @{@"state":states[GET(vfgStatus)],@"refresh":@(GET(vfgRate)),@"errors":@(GET(vfgErrors)),
              @"game":@(s.shown[0]),@"generated":@(s.shown[1]),
+             @"submitted":@(s.submitted[0]),@"interpolated":@(s.submitted[1]),
+             @"duplicates":@(s.duplicate),@"missedRefreshes":@(s.missed),
+             @"queueMS":@(s.queueMS),@"drawableMS":@(s.drawableMS),@"secondMS":@(s.secondMS),
+             @"gpuSamples":@(s.gpuSamples),@"gpuWaitMS":@(s.gpuWaitMS),@"gpuRunMS":@(s.gpuRunMS),
              @"gameDrops":@(s.dropped[0]),@"generatedDrops":@(s.dropped[1]),
              @"outOfOrder":@(s.unordered),@"late":@(s.late),
              @"gameFPS":@(elapsed>0?round(game/elapsed):0),

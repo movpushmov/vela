@@ -15,7 +15,8 @@ static id<MTLTexture> vfgTexture(id<MTLDevice> d, NSUInteger w, NSUInteger h, BO
         field?MTLPixelFormatRGBA16Float:MTLPixelFormatBGRA8Unorm width:w height:h mipmapped:!field];
     t.storageMode=MTLStorageModePrivate;
     t.usage=MTLTextureUsageShaderRead | (field?MTLTextureUsageShaderWrite:MTLTextureUsageRenderTarget);
-    if (!field) t.mipmapLevelCount=5;
+    // Level four of the motion grid also reads level three of the image.
+    if (!field) t.mipmapLevelCount=4;
     return [d newTextureWithDescriptor:t];
 }
 

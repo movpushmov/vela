@@ -62,7 +62,8 @@ static dispatch_source_t vltTicker;
     // The worker alone owns these fields. A temporarily full cache must
     // neither block smaller maps nor keep waking the CPU while paused.
     unsigned deferredAt;
-    BOOL deferred, rejected;
+    BOOL deferred;
+    _Atomic bool rejected;
 }
 @property (atomic,strong) VLTSurface *surface;
 @end
@@ -79,7 +80,7 @@ static unsigned vltAge(unsigned frame,unsigned last) {
 // An uploaded map cannot own its Metal source. When the game drops the last
 // source/view, the weak worklist stops retaining either set of pixels.
 static void vltReject(VLTMap *m) {
-    m->rejected=YES;
+    SET(m->rejected,true);
     atomic_fetch_sub(&vltRaw,m->data.length);
     m->data=nil;
     [vltPending removeObject:m];
@@ -158,7 +159,7 @@ static VLTMap *vltPriority(unsigned frame) {
     uint64_t best=0;
     VLTMap *choice=nil;
     for (VLTMap *m in vltPending) {
-        if (m->rejected || m.surface) continue;
+        if (GET(m->rejected) || m.surface) continue;
         if (m->deferred && vltAge(frame,m->deferredAt)<360) continue;
         unsigned n=GET(m->count),age=vltAge(frame,GET(m->last));
         if (n<2 || age>90) continue;
@@ -189,7 +190,7 @@ static void vltReport(void) {
         if (m.surface) {
             ready++;
             if (GET(vltEnabled) && vltAge(frame,GET(m->lastUsed))<5 && GET(m->lastUsed)>0) active++;
-        } else if (!m->rejected && vltAge(frame,GET(m->last))<90 && GET(m->count)>1) queued++;
+        } else if (!GET(m->rejected) && vltAge(frame,GET(m->last))<90 && GET(m->count)>1) queued++;
     }
     for (int i=0;i<16;i++) { [slots addObject:@(GET(vltSlots[i]))];[replaced addObject:@(GET(vltApplied[i]))]; }
     uint64_t picture=GET(vltPicture);
@@ -266,9 +267,10 @@ static bool vltActive(void) {
             vltSharedSurfaces=NSMapTable.strongToWeakObjectsMapTable;
             uint64_t ram=NSProcessInfo.processInfo.physicalMemory;
             vltGPUCap=MAX(128*vltMiB,MIN(768*vltMiB,ram/64));
-            dispatch_async(vltWorker,^{@autoreleasepool{vltLoadIndex();}});
+            if (!vltFramesOnly) dispatch_async(vltWorker,^{@autoreleasepool{vltLoadIndex();}});
             vltTicker=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,vltWorker);
-            dispatch_source_set_timer(vltTicker,dispatch_time(DISPATCH_TIME_NOW,0),25000000,5000000);
+            dispatch_source_set_timer(vltTicker,dispatch_time(DISPATCH_TIME_NOW,0),
+                vltFramesOnly?150000000:25000000,5000000);
             dispatch_source_set_event_handler(vltTicker,^{@autoreleasepool{vltTick();}});
             dispatch_resume(vltTicker);
         }
@@ -294,6 +296,9 @@ void vela_texture_upload(void *destination,void *source,size_t offset,size_t pit
     int bc=vltBC(t.pixelFormat);
     if (!bc) return;
     INC(vltBaseCount[bc]);
+    // No image model for the lifetime of this process. Do not cache maps
+    // or retain texture data. The normal off mode can still switch live.
+    if (vltFramesOnly) return;
     if (vltGet(t)) {vltSet(t,NSNull.null);INC(vltChanges);return;}
     if (t.textureType!=MTLTextureType2D || t.arrayLength!=1 || t.sampleCount!=1 ||
         (t.usage & (MTLTextureUsageRenderTarget|MTLTextureUsageShaderWrite)) || t.mipmapLevelCount<3 ||
@@ -319,7 +324,7 @@ void vela_texture_upload(void *destination,void *source,size_t offset,size_t pit
     vltSet(t,m); INC(vltCandidates);
 }
 void vela_texture_copy(void *destination,void *source,bool whole) {
-    if (!vltActive()) return;
+    if (!vltActive() || vltFramesOnly) return;
     id<MTLTexture> t=vltRoot((__bridge id<MTLTexture>)destination);
     int bc=vltBC(t.pixelFormat);
     if (!bc) return;
@@ -338,6 +343,7 @@ bool vela_texture_bind(void *renderer,void *texture,size_t slot) {
     INC(vltBinds);
     VLTMap *m=vltGet(vltRoot(tex));
     if (!m || (id)m==NSNull.null || m->width!=(int)tex.width || m->height!=(int)tex.height) return false;
+    if (GET(m->rejected)) return false;
     INC(vltSlots[slot]);
     SET(m->last,GET(vltFrames)); INC(m->count);
     if (!GET(m->enqueued) && !atomic_exchange(&m->enqueued,true)) {

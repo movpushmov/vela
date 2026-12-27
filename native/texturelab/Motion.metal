@@ -94,7 +94,7 @@ kernel void vfgMotion(texture2d<half> a [[texture(0)]],
         return;
     }
     float2 camera = float2(seeds.read(tile / (256u / max(8u,4u<<mip))).xy);
-    float global = cost(a,b,grid,camera);
+    float global = all(camera == 0.0f) ? zero : cost(a,b,grid,camera);
     if (global < 0.001f) {
         field.write(half4(half2(camera),half(global),half(zero)),tile);
         return;
@@ -105,16 +105,19 @@ kernel void vfgMotion(texture2d<half> a [[texture(0)]],
         seed = float2(coarse.read(parent).xy);
     }
     float2 best = seed;
-    float score = cost(a,b,grid,best);
+    float score = all(seed == camera) ? global :
+                  all(seed == 0.0f) ? zero : cost(a,b,grid,seed);
     float match = score;
-    int radius = mip == 4 ? 4 : 1;
+    // An adjacent sample cannot beat even the smallest distance penalty.
+    float penalty = mip == 4 ? 0.000025f : 0.001f;
+    int radius = score <= penalty ? 0 : (mip == 4 ? 4 : 1);
     for (int y = -radius; y <= radius; ++y) {
         for (int x = -radius; x <= radius; ++x) {
             if (!(x || y)) continue;
             float2 d = float2(x,y);
             float2 v = seed + d * max(0.5f, scale * 0.5f);
             float error = cost(a,b,grid,v);
-            float value = error + (mip == 4 ? 0.000025f : 0.001f) * dot(d,d);
+            float value = error + penalty * dot(d,d);
             if (value < score) {
                 best = v;
                 score = value;
@@ -164,14 +167,13 @@ fragment half4 vfgMidpoint(float4 pos [[position]],
     half4 x = a.read(pixel);
     if (cut) return x;
     half4 y = b.read(pixel);
+    if (all(abs(x.rgb - y.rgb) <= 0.003h)) return x;
     float2 uv = pos.xy / (8.0f * float2(field.get_width(),field.get_height()));
     half4 vector = field.sample(bilinear,uv,level(0));
     half4 center = field.read(pixel/8);
     // Do not average two unrelated velocities at a silhouette.
     if (distance(center.xy,vector.xy) > 2.25h) vector = center;
     if (vector.z > 0.105h) return x;
-    if (all(abs(x.rgb - y.rgb) <= 0.003h))
-        return x;
     float2 inv = 1.0f / float2(a.get_width(),a.get_height());
     float2 delta = float2(vector.xy);
     half4 left = a.sample(bilinear,(pos.xy - delta) * inv,level(0));

@@ -48,14 +48,22 @@ static bool vfgRecent(uint64_t last,uint64_t now) {
     return last && now>last && now-last<50000000;
 }
 
+// Keep the guest latency mark alive through the *real* presentation
+// on immediate-mode swapchains once the first pair is available.
+uint32_t vela_frame_paced_hz(void) {
+    return GET(vfgStatus)==VFGActive ? GET(vfgRate) : 0;
+}
+
 // Called before the presenter's queue lock. All +1 returns are consumed
 // by objc2 Retained, including early returns while acquiring a drawable.
 void *vela_frame_prepare(const void *draw,const void *cmdQueue,uint32_t microHz,double minimum,
                          void **lease,bool *pair) {
     *lease=NULL;*pair=false;
+    if (!vltActive()) return NULL;
+    double hz=microHz/1e6;
+    SET(vfgRate,hz>=24.0 && hz<=1000.0?(unsigned)round(hz):0);
     if (!vfgEnabled()) return NULL;
     unsigned rate=vfgFrequency(microHz,minimum);
-    SET(vfgRate,rate);
     if (!rate) {SET(vfgStatus,VFGDisplay);return NULL;}
     id<CAMetalDrawable> drawable=(__bridge id<CAMetalDrawable>)draw;
     CAMetalLayer *layer=drawable.layer;
@@ -85,8 +93,9 @@ void *vela_frame_prepare(const void *draw,const void *cmdQueue,uint32_t microHz,
 // Preserve the game's drawable and timestamp. Only the intermediate is
 // scheduled here. Return its minimum duration for the subsequent real one.
 double vela_frame_encode(const void *lease,const void *buffer,const void *real,
-                         const void *extra,bool copied) {
+                         const void *extra,bool copied,double queued,double drawables,double second) {
     if (!vltActive()) return 0;
+    vfgWait(queued,drawables,second);
     vfgWatch((__bridge id<CAMetalDrawable>)real,false);
     if (!lease) return 0;
     VFGLease *ticket=(__bridge VFGLease *)lease;
@@ -97,7 +106,9 @@ double vela_frame_encode(const void *lease,const void *buffer,const void *real,
     bool pair=ticket->pair && mid && vfgRecent(s->last,now);
     // mtld3d may use unretained command buffers. Keep all history, fields
     // and pipeline objects alive until GPU completion, including on resize.
+    double issued=CACurrentMediaTime();
     [cb addCompletedHandler:^(id<MTLCommandBuffer> done){
+        if (done.status==MTLCommandBufferStatusCompleted) vfgGPU(issued,done.GPUStartTime,done.GPUEndTime);
         if (done.status==MTLCommandBufferStatusError) {
             atomic_store(&s->failed,true);INC(vfgErrors);SET(vfgStatus,VFGUnavailable);
         }
@@ -110,7 +121,9 @@ double vela_frame_encode(const void *lease,const void *buffer,const void *real,
     }
     s->last=now;s->next=1-ticket->index;
     if (!pair) {SET(vfgStatus,ticket->pair?VFGTimeout:VFGPriming);return 0;}
-    double interval=1.0/s->hz;
+    // Leave a small scheduling margin before the next display tick. Metal
+    // rounds a missed minimum-duration deadline up to a later refresh.
+    double interval=0.91/s->hz;
     vfgWatch(mid,true);
     [cb presentDrawable:mid afterMinimumDuration:interval];
     SET(vfgStatus,VFGActive);

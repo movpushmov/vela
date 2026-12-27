@@ -250,6 +250,7 @@ On a machine with the model ready, run the additional checks in a new local dire
 python3 -B tests/texture_profiles.py "$lab" --require-model --require-spatial
 trial="$(mktemp -d "$PWD/build/lab/fixture.XXXXXXXX")/TextureLab/Fixture"
 mkdir -p "$trial"
+build/lab/test-textures "$trial" frames
 build/lab/test-textures "$trial" cold
 build/lab/test-textures "$trial" warm
 ~~~

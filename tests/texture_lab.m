@@ -102,7 +102,7 @@ static void liveChecks(NSString *directory,BOOL cached) {
     assert([@"1" writeToFile:mode atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
     assert(vltActive());
     frameChecks();
-    assert(vltConfiguration().configurationModelStatus==VTSuperResolutionScalerConfigurationModelStatusReady);
+    if (!vltFramesOnly) assert(vltConfiguration().configurationModelStatus==VTSuperResolutionScalerConfigurationModelStatusReady);
     id<MTLDevice> gpu=MTLCreateSystemDefaultDevice();
     assert(gpu);
     id<MTLBuffer> buffer=[gpu newBufferWithLength:512*32+128 options:MTLResourceStorageModeShared];
@@ -120,6 +120,14 @@ static void liveChecks(NSString *directory,BOOL cached) {
     vela_texture_upload(raw,buf,buffer.length,512,128,128);
     assert(!vltGet(t));
     vela_texture_upload(raw,buf,128,512,128,128);
+    if (vltFramesOnly) {
+        vela_texture_copy((__bridge void *)other,raw,true);
+        assert(!GET(vltEnabled) && !vltGet(t) && !vltGet(other));
+        assert(!GET(vltRaw) && !GET(vltGPU) && !GET(vltCandidates));
+        assert(GET(vltBaseCount[1])==2 && !vela_texture_bind(render,raw,0));
+        puts("Frames-only path kept texture storage and cache work disabled");
+        return;
+    }
     assert(vltGet(t) && [((VLTMap *)vltGet(t))->data isEqual:input]);
     assert(!vela_texture_bind(render,raw,0));
     for(int i=0;!enc.texture && i<1600;i++)tick(t,enc,1);
@@ -181,17 +189,30 @@ static void pacingChecks(void) {
     assert(!vfgFrequency(0,0) && !vfgFrequency(60000000,0));
     assert(!vfgFrequency(144000000,1./90) && !vfgFrequency(144000000,NAN));
     assert(!vfgRecent(0,1) && !vfgRecent(1,50000001) && vfgRecent(2,15000000));
+    SET(vfgRate,144);
     for (int n=0;n<=864;n++) {
         double at=100.0+n/144.;
         vfgRecord(at,at-0.01,(n&1)!=0);
     }
     vfgRecord(0,0,true);
     vfgRecord(103,102,false);
+    vfgRecord(106,105,true);
+    vfgWait(.015,.012,.006);
+    vfgGPU(0,1,2);
+    vfgGPU(100,99,101);
+    vfgGPU(100,101,NAN);
+    vfgGPU(100,100.25,100.375);
     NSDictionary *stats=vfgReport();
+    assert([stats[@"gpuSamples"] intValue]==1 && [stats[@"gpuWaitMS"] intValue]==250 && [stats[@"gpuRunMS"] intValue]==125);
     assert([stats[@"game"] intValue]==433 && [stats[@"generated"] intValue]==432);
     assert([stats[@"displayFPS"] intValue]==144 && [stats[@"gameFPS"] intValue]==72);
     assert([stats[@"generatedDrops"] intValue]==1 && [stats[@"outOfOrder"] intValue]==1);
     assert([stats[@"intervalsQuarterMS"][28] intValue]==864);
+    assert([stats[@"duplicates"] intValue]==1 && ![stats[@"missedRefreshes"] intValue]);
+    assert([stats[@"queueMS"] intValue]==15 && [stats[@"drawableMS"] intValue]==12 &&
+           [stats[@"secondMS"] intValue]==6);
+    vfgRecord(106+2./144.,106,false);
+    assert([vfgReport()[@"missedRefreshes"] intValue]==1 && ![vfgReport()[@"late"] intValue]);
     vfgRecord(109,108.99,false);
     assert([vfgReport()[@"late"] intValue]==1);
     puts("Refresh limits, long gaps, dropped frames and separate drawable counters passed");
@@ -199,6 +220,7 @@ static void pacingChecks(void) {
 int main(int argc,char **argv) {@autoreleasepool{
     pacingChecks();
     colorChecks();
+    if(argc==3 && !strcmp(argv[2],"frames")) assert(setenv("VELA_TEXTURE_FRAMES_ONLY","1",1)==0);
     if(argc==3)liveChecks([NSString stringWithUTF8String:argv[1]],strcmp(argv[2],"warm")==0);
     return 0;
 }}

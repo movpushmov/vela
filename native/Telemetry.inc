@@ -88,12 +88,21 @@ static void sample(Run *s,Dict point){
         // host trace. Never derive either number by multiplying a rate.
         Dict stats=decodeData(bytes(textureStats(s.key,s.started)));
         Dict present=[stats isKindOfClass:NSDictionary.class]?stats[@"presentation"]:nil;
-        if ([present isKindOfClass:NSDictionary.class] && [present[@"state"] isEqual:@"active"] &&
+        if ([present isKindOfClass:NSDictionary.class] &&
+            ([present[@"state"] isEqual:@"active"] || [present[@"state"] isEqual:@"paused"]) &&
+            [stats[@"pid"] isKindOfClass:NSNumber.class] && [stats[@"pid"] intValue]==s.pid &&
             [present[@"displayFPS"] isKindOfClass:NSNumber.class] &&
-            [present[@"gameFPS"] isKindOfClass:NSNumber.class]) {
+            [present[@"gameFPS"] isKindOfClass:NSNumber.class] &&
+            [present[@"displayFPS"] doubleValue]>0 && [present[@"gameFPS"] doubleValue]>0) {
             NSMutableDictionary *sample=[point mutableCopy];
             sample[@"gameFPS"]=present[@"gameFPS"];
             sample[@"displayFPS"]=present[@"displayFPS"];
+            sample[@"frameMode"]=present[@"state"];
+            // Store cumulative counters. Reports can average complete intervals
+            // without counting a repeated snapshot twice or mixing A/B phases.
+            for (Str name in @[@"generation",@"elapsed",@"game",@"generated",@"late",@"missedRefreshes"])
+                if ([present[name] isKindOfClass:NSNumber.class])
+                    sample[[@"present_" stringByAppendingString:name]]=present[name];
             point=sample;
         }
     }
@@ -194,7 +203,26 @@ static void attach(Run *s,int pid){
     emit(@{@"kind":@"attached",@"v":s.key,@"pid":@(pid)});
     if([s.spec[@"measure"]boolValue])startTrace(s);
 }
-static EventHotKeyRef hot[7];
+#ifdef VELA_TEXTURE_LAB
+static Str compareMode(Run *s) {
+    if (!s || s.finished || s.pid<=1 || ![s.spec[@"env"][@"VELA_TEXTURE_INTERPOLATE"] isEqual:@"1"]) return @"";
+    Str folder=textureFolder(s.key);
+    if (!folder) return @"";
+    Str value=utf(limited(join(folder,@"interpolate"),8));
+    if ([value isEqual:@"0"]) return @"original";
+    return [value isEqual:@"1"]?@"paired":@"";
+}
+static BOOL compareFrames(Run *s) {
+    Str mode=compareMode(s);
+    if (!mode.length) return NO;
+    BOOL original=[mode isEqual:@"paired"];
+    if (!setFrameComparison(s.key,original)) return NO;
+    if (s==front) textureToast(original?L(@"frame.showOriginal"):L(@"frame.showPaired"));
+    emit(@{@"kind":@"textureChanged",@"v":s.key});
+    return YES;
+}
+#endif
+static EventHotKeyRef hot[8];
 static EventHandlerRef handler;
 static NSTimer *watch;
 static Str shortcut=@"⌃⇧V";
@@ -210,6 +238,10 @@ static void requestPanel(void){
 static OSStatus hotEvent(EventHandlerCallRef call,EventRef event,void*unused){
     EventHotKeyID k={};if(GetEventParameter(event,kEventParamDirectObject,typeEventHotKeyID,NULL,sizeof k,NULL,&k)||k.signature!=0x56454c41||!front||NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier!=front.pid)return eventNotHandledErr;
 #ifdef VELA_TEXTURE_LAB
+    if(k.id==7 && front.spec[@"env"][@"VELA_TEXTURE_INTERPOLATE"]){
+        if(!compareFrames(front))notice(L(@"frame.compareError"));
+        return noErr;
+    }
     if(k.id==6 && front.spec[@"env"][@"VELA_TEXTURE_DIR"] && !front.spec[@"env"][@"VELA_TEXTURE_FRAMES_ONLY"]){
         BOOL on=!textureMode(front.key);
         if(setTextureMode(front.key,on)){
@@ -227,7 +259,7 @@ static void unbind(void){
 #ifdef VELA_TEXTURE_LAB
     labToast=0;labReadout=nil;
 #endif
-    for(int i=0;i<7;i++){if(hot[i])UnregisterEventHotKey(hot[i]);hot[i]=NULL;}
+    for(unsigned i=0;i<sizeof(hot)/sizeof(hot[0]);i++){if(hot[i])UnregisterEventHotKey(hot[i]);hot[i]=NULL;}
     hidePanel();[fpsPanel orderOut:nil];
 }
 static void refreshFront(void){
@@ -247,6 +279,10 @@ static void refreshFront(void){
         RegisterEventHotKey(keys[i],controlKey|shiftKey,(EventHotKeyID){0x56454c41,(UInt32)i},GetApplicationEventTarget(),0,&hot[i]);
     }
 #ifdef VELA_TEXTURE_LAB
+    if(front.spec[@"env"][@"VELA_TEXTURE_INTERPOLATE"]){
+        RegisterEventHotKey(kVK_ANSI_7,controlKey|shiftKey,(EventHotKeyID){0x56454c41,7},GetApplicationEventTarget(),0,&hot[7]);
+        if(!hot[7])notice(L(@"frame.compareConflict"));
+    }
     if(front.spec[@"env"][@"VELA_TEXTURE_DIR"] && !front.spec[@"env"][@"VELA_TEXTURE_FRAMES_ONLY"]){
         RegisterEventHotKey(kVK_ANSI_6,controlKey|shiftKey,(EventHotKeyID){0x56454c41,6},GetApplicationEventTarget(),0,&hot[6]);
         if(!hot[6])notice(L(@"texture.conflict"));

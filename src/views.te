@@ -389,8 +389,14 @@ fn generationPicker(g:&Json):string{
     let on=yes(g,"frameGeneration");
     let when=running(str(g,"id"))?tr("frame.restart"):tr("frame.next");
     let title=esc(tr("frame.generation"));
+    let session=os("frameComparison",str(g,"id"));
+    let compare="";
+    if session=="original" || session=="paired"{
+        let action=session=="original"?tr("frame.resume"):tr("frame.compare");
+        compare="<div class='labRow'>"+button("compareFrames",action)+"<small>⌃⇧7</small></div>";
+    }
     let choices=button("generationSelect",tr("frame.off"),"0",on?"":"picked")+button("generationSelect",tr("frame.double"),"1",on?"picked":"");
-    return "<div class='frameGroup'><div class='labRow'><b>"+title+"</b><small>"+esc(when)+"</small></div><div role='group' aria-label='"+title+"' class='labMode generationChoices'>"+choices+"</div><p>"+esc(tr("frame.warning"))+"</p></div>";
+    return "<div class='frameGroup'><div class='labRow'><b>"+title+"</b><small>"+esc(when)+"</small></div><div role='group' aria-label='"+title+"' class='labMode generationChoices'>"+choices+"</div><p>"+esc(tr("frame.warning"))+"</p>"+compare+"</div>";
 }
 fn backgroundPicker(g:&Json):string{
     let on=yes(g,"keepRunning");
@@ -401,6 +407,7 @@ fn backgroundPicker(g:&Json):string{
 fn generationReport(stats:&Json):string{
     let p=val(stats,"presentation");let state=str(p,"state");
     if state=="" || state=="off"{return "";}
+    if state=="paused"{return "<p>"+esc(tr("frame.showOriginal"))+"</p>";}
     if state=="display"{return "<p>"+esc(tr("frame.displayLimit"))+"</p>";}
     if state=="format" || state=="unavailable"{return "<p>"+esc(tr("frame.bypass"))+"</p>";}
     if state!="active" || num(p,"displayFPS")==0{return "<p>"+esc(tr("frame.wait"))+"</p>";}

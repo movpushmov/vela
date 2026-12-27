@@ -20,7 +20,7 @@ static bool vfgEnabled(void) {
     __weak id<MTLCommandQueue> queue;
     _Atomic bool failed;
     unsigned next, hz;
-    uint64_t last;
+    uint64_t last,generation;
 }
 @end
 @implementation VFGSession
@@ -51,7 +51,7 @@ static bool vfgRecent(uint64_t last,uint64_t now) {
 // Keep the guest latency mark alive through the *real* presentation
 // on immediate-mode swapchains once the first pair is available.
 uint32_t vela_frame_paced_hz(void) {
-    return GET(vfgStatus)==VFGActive ? GET(vfgRate) : 0;
+    return !(GET(vfgGeneration)&1) && GET(vfgStatus)==VFGActive ? GET(vfgRate) : 0;
 }
 
 // Called before the presenter's queue lock. All +1 returns are consumed
@@ -63,6 +63,8 @@ void *vela_frame_prepare(const void *draw,const void *cmdQueue,uint32_t microHz,
     double hz=microHz/1e6;
     SET(vfgRate,hz>=24.0 && hz<=1000.0?(unsigned)round(hz):0);
     if (!vfgEnabled()) return NULL;
+    uint64_t generation=GET(vfgGeneration);
+    if (generation&1) {SET(vfgStatus,VFGPaused);return NULL;}
     unsigned rate=vfgFrequency(microHz,minimum);
     if (!rate) {SET(vfgStatus,VFGDisplay);return NULL;}
     id<CAMetalDrawable> drawable=(__bridge id<CAMetalDrawable>)draw;
@@ -85,7 +87,8 @@ void *vela_frame_prepare(const void *draw,const void *cmdQueue,uint32_t microHz,
     }
     if (!s->engine || atomic_load(&s->failed)) {SET(vfgStatus,VFGUnavailable);return NULL;}
     VFGLease *ticket=[VFGLease new];ticket->session=s;ticket->index=s->next;
-    ticket->pair=vfgRecent(s->last,clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
+    ticket->pair=generation==s->generation && vfgRecent(s->last,clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
+    s->generation=generation;
     *pair=ticket->pair;*lease=(__bridge_retained void *)ticket;
     return (__bridge_retained void *)s->engine->frame[ticket->index];
 }

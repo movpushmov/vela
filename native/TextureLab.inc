@@ -74,6 +74,12 @@ static BOOL setTextureMode(Str key,BOOL on) {
     Str folder=textureFolder(key);
     return folder && mkdirp(folder) && [bytes(on?@"1":@"0") writeToFile:join(folder,@"mode") atomically:YES];
 }
+// A launch that opted into interpolation can temporarily bypass the
+// complete history/flow pipeline. This flag is reset on every such launch.
+static BOOL setFrameComparison(Str key,BOOL original) {
+    Str folder=textureFolder(key);
+    return folder && [bytes(original?@"0":@"1") writeToFile:join(folder,@"interpolate") atomically:YES];
+}
 static Str textureStats(Str key,NSDate *started) {
     Str folder=textureFolder(key);
     if (!folder) return @"";
@@ -82,7 +88,7 @@ static Str textureStats(Str key,NSDate *started) {
         NSDate *updated=[FM() attributesOfItemAtPath:path error:nil].fileModificationDate;
         // Leave the previous sample on disk. A new session must show its
         // own geometry, even if the first drawable has not arrived yet.
-        if (!updated || [updated compare:started]==NSOrderedAscending) return @"";
+        if (!updated || [updated compare:started]==NSOrderedAscending || updated.timeIntervalSinceNow < -3) return @"";
     }
     return utf(limited(path,8192));
 }
@@ -121,6 +127,8 @@ static Str prepareTextureLayer(Dict plan) {
         if (![sha(limited(saved,4096)) isEqual:marker] || ![dll writeToFile:target atomically:YES])
             return L(@"texture.environment");
     }
+    if ([plan[@"env"][@"VELA_TEXTURE_INTERPOLATE"] isEqual:@"1"] &&
+        !setFrameComparison(key,NO)) return L(@"frame.compareError");
     if (!setTextureMode(key,textureMode(key))) return L(@"texture.environment");
     return @"";
 }

@@ -262,6 +262,10 @@ fn handle(e:&Json){
         if !persist(){replaceGame(g);paint();toast(message());return;}
         paint();show(labDetails(getGame(id)));return;
     }
+    if k=="compareFrames" && labEligible(g){
+        if os("frameToggle",id)!="1"{notice(tr("frame.compareError"));return;}
+        show(labDetails(g));return;
+    }
     if k=="textureSelect" && labEligible(g) && os("textureReady")=="1" && (v=="1" || v=="0"){
         if os("textureSet",id,v)!="1"{notice(tr("texture.environment"));return;}
         paint();show(labDetails(g));return;

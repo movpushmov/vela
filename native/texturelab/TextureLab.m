@@ -30,7 +30,7 @@ static uint64_t vltPictureInfo(size_t w,size_t h,size_t outW,size_t outH,unsigne
     if (!w || !h || !outW || !outH || (w | h | outW | outH)>32767) return 0;
     return w | (h<<15) | (outW<<30) | (outH<<45) | ((uint64_t)route<<60);
 }
-static bool vltFramesOnly;
+static bool vltFramesOnly, vltCompare;
 static _Atomic bool vltWanted, vltEnabled;
 static uint64_t vltGPUCap;
 static const uint64_t vltRawCap=128*1024*1024;
@@ -217,9 +217,12 @@ static void vltTick(void) {
     static unsigned reported,processed;
     static bool previous;
     uint64_t now=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-    if (!vltFramesOnly && now>=pollAt) {
-        int mode=vltRead(@"mode");
-        SET(vltWanted,mode=='1');
+    if (now>=pollAt) {
+        if (vltCompare) {
+            int frameMode=vltRead(@"interpolate");
+            if (frameMode=='0' || frameMode=='1') vfgCompare(frameMode=='0');
+        }
+        if (!vltFramesOnly) SET(vltWanted,vltRead(@"mode")=='1');
         pollAt=now+100000000;
     }
     unsigned frame=GET(vltFrames);
@@ -259,6 +262,8 @@ static bool vltActive(void) {
             if (mode!='0' && mode!='1') return;
             on=true;
             vltFramesOnly=getenv("VELA_TEXTURE_FRAMES_ONLY")!=NULL;
+            const char *pair=getenv("VELA_TEXTURE_INTERPOLATE");
+            vltCompare=pair && !strcmp(pair,"1");
             if (vltFramesOnly) mode='0';
             SET(vltWanted,mode=='1'); SET(vltEnabled,mode=='1');
             vltWorker=dispatch_queue_create("vela.texture.processing",

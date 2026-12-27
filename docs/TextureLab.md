@@ -102,6 +102,21 @@ the game's cadence. Rendering ahead can increase input lag. Keep generation
 off for input-sensitive play. A lower explicit limit or an incompatible display
 leaves the ordinary presentation path in place.
 
+For a comparison without a restart, launch with generation enabled. Press
+**⌃⇧7** while the game has focus, or use **Compare without generation** in
+**Graphics**. Repeat to resume. This comparison lasts only for the current
+session. It bypasses motion estimation and intermediate presentation, while
+keeping the same render scale, textures, game settings and two-frame queue
+limit. A fresh launch with generation off leaves the driver's queue setting
+alone. Allow a few seconds for the rolling measurements to settle.
+
+The intermediate is queued as soon as the first drawable is available.
+The real frame keeps the game's completion signal and has its own drawable.
+The optional monitor reports **Game** and **Display** separately. Counts are
+based on Metal presentation callbacks, excluding skipped and duplicate
+timestamps. Estimated missed refreshes use the nominal display rate.
+A trace event and a displayed image can refer to different times.
+
 ### Switching applications
 
 An optional window driver adds **In the background → Keep running** to the

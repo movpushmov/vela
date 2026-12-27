@@ -3,10 +3,15 @@
 #import <os/lock.h>
 #import <QuartzCore/QuartzCore.h>
 
-enum { VFGOff, VFGDisplay, VFGFormat, VFGPriming, VFGActive, VFGUnavailable, VFGTimeout };
+enum { VFGOff, VFGDisplay, VFGFormat, VFGPriming, VFGActive, VFGUnavailable, VFGTimeout, VFGPaused };
 static _Atomic unsigned vfgStatus, vfgRate, vfgErrors, vfgTimeouts;
+// Odd generations show only the original frames, with no interpolation work.
+// The monotonic generation also invalidates history on a quick off/on pair.
+static _Atomic uint64_t vfgGeneration;
 enum { VFGHistory=512, VFGBins=257 };
 typedef struct {
+    double settleUntil;
+    uint64_t recent;
     double first, last, latencyMS[2], lastShown[VFGHistory];
     uint64_t submitted[2], shown[2], dropped[2], duplicate, unordered, ticks[VFGBins], late, missed;
     double queueMS, drawableMS, secondMS, gpuWaitMS, gpuRunMS;
@@ -15,6 +20,17 @@ typedef struct {
 } VFGCounters;
 static os_unfair_lock vfgStatsLock=OS_UNFAIR_LOCK_INIT;
 static VFGCounters vfgCounters;
+
+static void vfgCompare(bool paused) {
+    if ((GET(vfgGeneration)&1)==paused) return;
+    os_unfair_lock_lock(&vfgStatsLock);
+    INC(vfgGeneration);
+    vfgCounters.recent=0;
+    // Exclude already queued images from the new rolling HUD. Keep the
+    // cumulative presentation counters intact for before/after reports.
+    vfgCounters.settleUntil=CACurrentMediaTime()+.12;
+    os_unfair_lock_unlock(&vfgStatsLock);
+}
 
 static void vfgRecord(double shown,double issued,bool generated) {
     os_unfair_lock_lock(&vfgStatsLock);
@@ -41,6 +57,7 @@ static void vfgRecord(double shown,double issued,bool generated) {
         } else s->first=shown;
         s->shown[generated]++;
         s->last=shown;
+        if (shown>=s->settleUntil) ++s->recent;
     }
     os_unfair_lock_unlock(&vfgStatsLock);
 }
@@ -83,7 +100,7 @@ static NSDictionary *vfgReport(void) {
     double elapsed=0;
     // Count intervals with their right endpoints. A 2 second window also
     // covers the break in cadence when a previously hidden window returns.
-    for (uint64_t n=1;n<MIN(count,VFGHistory);n++) {
+    for (uint64_t n=1;n<MIN(s.recent,VFGHistory);n++) {
         unsigned index=(count-n)%VFGHistory;
         elapsed=s.last-s.lastShown[(count-n-1)%VFGHistory];
         ++displayed;
@@ -92,8 +109,8 @@ static NSDictionary *vfgReport(void) {
     }
     NSMutableArray *bins=[NSMutableArray arrayWithCapacity:VFGBins];
     for (unsigned i=0;i<VFGBins;i++) [bins addObject:@(s.ticks[i])];
-    NSArray *states=@[@"off",@"display",@"format",@"priming",@"active",@"unavailable",@"timeout"];
-    return @{@"state":states[GET(vfgStatus)],@"refresh":@(GET(vfgRate)),@"errors":@(GET(vfgErrors)),
+    NSArray *states=@[@"off",@"display",@"format",@"priming",@"active",@"unavailable",@"timeout",@"paused"];
+    return @{@"generation":@(GET(vfgGeneration)),@"state":states[GET(vfgStatus)],@"refresh":@(GET(vfgRate)),@"errors":@(GET(vfgErrors)),
              @"game":@(s.shown[0]),@"generated":@(s.shown[1]),
              @"submitted":@(s.submitted[0]),@"interpolated":@(s.submitted[1]),
              @"timeouts":@(GET(vfgTimeouts)),@"duplicates":@(s.duplicate),@"missedRefreshes":@(s.missed),

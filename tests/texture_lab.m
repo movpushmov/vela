@@ -215,7 +215,17 @@ static void pacingChecks(void) {
     assert([vfgReport()[@"missedRefreshes"] intValue]==1 && ![vfgReport()[@"late"] intValue]);
     vfgRecord(109,108.99,false);
     assert([vfgReport()[@"late"] intValue]==1);
-    puts("Refresh limits, long gaps, dropped frames and separate drawable counters passed");
+    vfgCompare(true);
+    vfgCompare(true);
+    assert(GET(vfgGeneration)==1 && ![vfgReport()[@"displayFPS"] intValue]);
+    double now=CACurrentMediaTime()+120;
+    for (int n=0;n<=180;n++) vfgRecord(now+n/90.,now+n/90.-.01,false);
+    stats=vfgReport();
+    assert([stats[@"gameFPS"] intValue]==90 && [stats[@"displayFPS"] intValue]==90);
+    assert([stats[@"generated"] intValue]==432);
+    vfgCompare(false);
+    assert(GET(vfgGeneration)==2 && ![vfgReport()[@"gameFPS"] intValue]);
+    puts("Refresh limits, gaps, independent counters and live A/B switching passed");
 }
 int main(int argc,char **argv) {@autoreleasepool{
     pacingChecks();

@@ -104,12 +104,24 @@ static void vfgGPU(double issued,double start,double end) {
     os_unfair_lock_unlock(&vfgStatsLock);
 }
 
-static void vfgWatch(id<MTLDrawable> drawable,bool generated,double packetAge) {
+// Each layer has its own three-drawable pool. A presentation callback can
+// arrive on any thread, including after the swapchain changed size. Keep
+// just this counter alive, never the session, layer or game textures.
+@interface VFGDepth : NSObject {
+@public
+    _Atomic unsigned outstanding;
+}
+@end
+@implementation VFGDepth
+@end
+static void vfgWatch(id<MTLDrawable> drawable,bool generated,double packetAge,VFGDepth *depth) {
+    if (depth) INC(depth->outstanding);
     os_unfair_lock_lock(&vfgStatsLock);
     vfgCounters.submitted[generated]++;
     os_unfair_lock_unlock(&vfgStatsLock);
     double start=CACurrentMediaTime();
     [drawable addPresentedHandler:^(id<MTLDrawable> shown) {
+        if (depth) atomic_fetch_sub_explicit(&depth->outstanding,1,memory_order_relaxed);
         vfgRecord(shown.presentedTime,start,generated,packetAge);
     }];
 }

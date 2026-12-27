@@ -43,6 +43,12 @@ static void verify(id<MTLCommandQueue> q,VFGInterpolator *engine,int dx,int dy,i
         int w=(int)engine->frame[0].width,h=(int)engine->frame[0].height;
         id<MTLTexture> output=surface(q.device,w,h);
         id<MTLCommandBuffer> cb=q.commandBuffer;
+        // Adjacent original-only frames may overwrite both history slots
+        // before the first requested midpoint. Ignore their stale motion.
+        upload(cb,engine,0,8,6,1);
+        assert([engine encode:cb index:0 previous:NO into:nil]);
+        upload(cb,engine,1,4,-6,2);
+        assert([engine encode:cb index:1 previous:NO into:nil]);
         upload(cb,engine,0,0,0,scene);
         assert([engine encode:cb index:0 previous:NO into:nil]);
         upload(cb,engine,1,dx,dy,scene==1?2:scene);
@@ -83,6 +89,7 @@ static void bench(id<MTLCommandQueue> q) {
     upload(init,engine,0,0,0,0);
     assert([engine encode:init index:0 previous:NO into:nil]);
     upload(init,engine,1,28,12,0);
+    assert([engine encode:init index:1 previous:NO into:nil]);
     [init commit];[init waitUntilCompleted];assert(!init.error);
     double times[160];
     for (int i=-20;i<160;i++) @autoreleasepool {

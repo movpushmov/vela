@@ -18,7 +18,7 @@ static bool vfgEnabled(void) {
 // waiting for Metal drawables. Budget at most one extra position per pair.
 // Excess capacity is never banked over a stall or a queue full of real frames.
 typedef struct { double ready,credit,blocked; } VFGClock;
-static bool vfgFill(VFGClock *clock,double now,double queued,double hz,bool continuous) {
+static bool vfgFill(VFGClock *clock,double now,double queued,double hz,bool continuous,unsigned pending) {
     double ready=now-queued;
     double delta=ready-clock->ready;
     clock->ready=ready;
@@ -35,6 +35,13 @@ static bool vfgFill(VFGClock *clock,double now,double queued,double hz,bool cont
         clock->credit=fmin(0,clock->credit);
         return false;
     }
+    // Two earlier presentations have not returned yet. We hold one
+    // drawable now. Do not spend it on an intermediate and force the
+    // current game frame to wait for the next free slot.
+    if (pending>=2) {
+        clock->credit=fmin(clock->credit,1.0);
+        return false;
+    }
     if (clock->credit<1.-1e-7) return false;
     clock->credit-=1;
     return true;
@@ -47,6 +54,7 @@ static bool vfgFill(VFGClock *clock,double now,double queued,double hz,bool cont
     _Atomic bool failed;
     unsigned next, hz;
     VFGClock clock;
+    VFGDepth *depth;
     uint64_t last,generation;
 }
 @end
@@ -107,7 +115,7 @@ void *vela_frame_prepare(const void *draw,const void *cmdQueue,uint32_t microHz,
     VFGSession *s=objc_getAssociatedObject(layer,&vfgKey);
     if (!s || s->queue!=q || s->hz!=rate || (s->engine &&
         (s->engine->frame[0].width!=w || s->engine->frame[0].height!=h))) {
-        s=[VFGSession new];s->queue=q;s->hz=rate;
+        s=[VFGSession new];s->queue=q;s->hz=rate;s->depth=[VFGDepth new];
         s->engine=[[VFGInterpolator alloc] initWithDevice:q.device width:w height:h];
         if (!s->engine) INC(vfgErrors);
         objc_setAssociatedObject(layer,&vfgKey,s,OBJC_ASSOCIATION_RETAIN);
@@ -117,7 +125,9 @@ void *vela_frame_prepare(const void *draw,const void *cmdQueue,uint32_t microHz,
     uint64_t now=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     ticket->adaptive=(generation&VFGModeMask)==VFGAdaptiveMode;
     ticket->continuous=generation==s->generation && vfgRecent(s->last,now);
-    ticket->pair=ticket->adaptive?vfgFill(&s->clock,now*1e-9,queued,hz,ticket->continuous):ticket->continuous;
+    ticket->pair=ticket->adaptive
+        ? vfgFill(&s->clock,now*1e-9,queued,hz,ticket->continuous,GET(s->depth->outstanding))
+        : ticket->continuous;
     s->generation=generation;
     *pair=ticket->pair;*lease=(__bridge_retained void *)ticket;
     return (__bridge_retained void *)s->engine->frame[ticket->index];
@@ -129,9 +139,9 @@ void vela_frame_real(const void *lease,const void *buffer,const void *real,
                      double queued,double drawables,double second,double age) {
     if (!vltActive()) return;
     vfgWait(queued,drawables,second);
-    if (real) vfgWatch((__bridge id<CAMetalDrawable>)real,false,age);
-    if (!lease) return;
     VFGLease *ticket=(__bridge VFGLease *)lease;
+    if (real) vfgWatch((__bridge id<CAMetalDrawable>)real,false,age,ticket?ticket->session->depth:nil);
+    if (!ticket) return;
     VFGSession *s=ticket->session;
     if (ticket->adaptive) s->clock.blocked=drawables;
     if (!real) {
@@ -186,7 +196,7 @@ double vela_frame_encode(const void *lease,const void *buffer,const void *extra)
     // Leave a small scheduling margin before the next display tick. Metal
     // rounds a missed minimum-duration deadline up to a later refresh.
     double interval=0.91/s->hz;
-    vfgWatch(mid,true,0);
+    vfgWatch(mid,true,0,s->depth);
     [cb presentDrawable:mid afterMinimumDuration:interval];
     SET(vfgStatus,VFGActive);
     return interval;

@@ -189,7 +189,7 @@ static int adaptiveRun(double hz,int fps) {
     for (int i=0;i<=fps;i++) {
         // Uneven time obtaining a drawable does not mean a slower producer.
         double queued=(i%3)*.0006;
-        count+=vfgFill(&clock,1000.+i/(double)fps+queued,queued,hz,i!=0);
+        count+=vfgFill(&clock,1000.+i/(double)fps+queued,queued,hz,i!=0,0);
     }
     return count;
 }
@@ -201,26 +201,29 @@ static void adaptiveChecks(void) {
     assert(adaptiveRun(120,80)==40 && adaptiveRun(240,180)==60);
     assert(adaptiveRun(143.91,108)==35);
     VFGClock clock={0};
-    assert(!vfgFill(&clock,1,0,144,false));
-    assert(!vfgFill(&clock,1.01,0,144,true));
-    assert(!vfgFill(&clock,1.03,.007,144,true)); // real frame already waiting
-    assert(!vfgFill(&clock,1.04,0,144,false));  // mode change
-    assert(!vfgFill(&clock,1.10,0,144,true));   // discontinuity
-    assert(!vfgFill(&clock,1.09,0,144,true));
-    assert(!vfgFill(&clock,1.11,NAN,144,true));
-    assert(!vfgFill(&clock,1.12,0,144,true));
+    assert(!vfgFill(&clock,1,0,144,false,0));
+    assert(!vfgFill(&clock,1.01,0,144,true,0));
+    assert(!vfgFill(&clock,1.03,.007,144,true,0)); // real frame already waiting
+    assert(!vfgFill(&clock,1.04,0,144,false,0));  // mode change
+    assert(!vfgFill(&clock,1.10,0,144,true,0));   // discontinuity
+    assert(!vfgFill(&clock,1.09,0,144,true,0));
+    assert(!vfgFill(&clock,1.11,NAN,144,true,0));
+    assert(!vfgFill(&clock,1.12,0,144,true,0));
     // Each extra presentation now makes the next packet arrive 6 ms
     // later. Crediting that as demand would lock a fast game to half rate.
     clock=(VFGClock){0};
     double t=1;
     int n=0;
     for (int i=0;i<=108;i++) {
-        bool insert=vfgFill(&clock,t,0,144,i!=0);
+        bool insert=vfgFill(&clock,t,0,144,i!=0,0);
         n+=insert;
         clock.blocked=insert?.006:0;
         t+=1./108+clock.blocked;
     }
     assert(n==36);
+    assert(!vfgFill(&clock,t+.015,0,144,true,2));
+    assert(!vfgFill(&clock,t+.030,0,144,true,3));
+    assert(vfgFill(&clock,t+.041,0,144,true,1));
     puts("Adaptive frame budget, full-rate bypass and backlog checks passed");
 }
 static void pacingChecks(void) {

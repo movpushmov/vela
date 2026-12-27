@@ -28,6 +28,7 @@ static id<MTLTexture> vfgTexture(id<MTLDevice> d, NSUInteger w, NSUInteger h, BO
     id<MTLComputePipelineState> motion,continuity,camera;
     id<MTLRenderPipelineState> midpoint;
     id<MTLBuffer> cut;
+    BOOL needsPyramid[2];
 }
 - (instancetype)initWithDevice:(id<MTLDevice>)device width:(NSUInteger)w height:(NSUInteger)h;
 - (BOOL)encode:(id<MTLCommandBuffer>)cb index:(unsigned)i
@@ -70,15 +71,22 @@ static id<MTLTexture> vfgTexture(id<MTLDevice> d, NSUInteger w, NSUInteger h, BO
 - (BOOL)encode:(id<MTLCommandBuffer>)cb index:(unsigned)i
      previous:(BOOL)hasPrevious into:(id<MTLTexture>)outTexture {
     if (!cb || i>1 || cb.device!=frame[i].device) return NO;
-    id<MTLBlitCommandEncoder> blit=cb.blitCommandEncoder;
-    if (!blit) return NO;
-    [blit generateMipmapsForTexture:frame[i]];
-    [blit endEncoding];
+    // Keep level zero current on every frame. At native cadence there may
+    // be no gaps to fill. Build the motion pyramid only for images used
+    // in an actual interpolation, once per image on this serial queue.
+    needsPyramid[i]=YES;
     if (!hasPrevious) return YES;
     if (outTexture.width!=frame[i].width || outTexture.height!=frame[i].height ||
         outTexture.pixelFormat!=MTLPixelFormatBGRA8Unorm || outTexture.sampleCount!=1 ||
         outTexture.device!=cb.device) return NO;
 
+    id<MTLBlitCommandEncoder> blit=cb.blitCommandEncoder;
+    if (!blit) return NO;
+    for (unsigned j=0;j<2;j++) if (needsPyramid[j]) {
+        [blit generateMipmapsForTexture:frame[j]];
+        needsPyramid[j]=NO;
+    }
+    [blit endEncoding];
     // Serial dispatch and tracked resources order each pyramid level.
     id<MTLComputeCommandEncoder> compute=cb.computeCommandEncoder;
     if (!compute) return NO;

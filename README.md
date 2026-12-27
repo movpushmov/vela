@@ -106,8 +106,8 @@ the option stays in the sidebar.
 - Check FPS and frame times in the overlay, then review saved reports outside the game.
 
 The optional [Vela MetalFX lab](docs/TextureLab.md) runs in a separate library.
-It includes a prototype for upgrading textures, interpolating frames and
-testing a game while another Mac app has focus.
+You can try texture upgrades, adaptive or fixed ×2 frame generation and
+background testing. Reports separate game FPS, extra frames and display wait.
 
 ## Configuration
 

@@ -86,36 +86,49 @@ excluded from source packages.
 
 ### Frame generation
 
-Open **Graphics** on an eligible card, select **Metal ×2** and restart the game.
-The default is off. On a 120–240 Hz SDR output with a three-drawable Metal
-layer, the renderer estimates motion between two finished game frames.
-It inserts at most one intermediate image per pair, after spatial scaling.
-This is a color-only Metal implementation. It needs neither the Apple image
-model nor a game integration. Text, disocclusions and fast camera motion can
-produce artifacts. A cut can intentionally repeat the preceding image.
-The renderer resets temporal history after a resize or a pause of 50 ms.
+Open **Graphics** on an eligible card and choose the frame generation mode.
+The first launch with generation enabled needs a game restart. The default is
+**Off**. An existing card with generation enabled keeps **Metal ×2**.
 
-The Lab separately counts game and intermediate presentations using nonzero
-Metal presentation timestamps. A 144 Hz display needs about 72 game frames per
-second to show 144 images with this mode. Input and simulation still run at
-the game's cadence. Rendering ahead can increase input lag. Keep generation
-off for input-sensitive play. A lower explicit limit or an incompatible display
-leaves the ordinary presentation path in place.
+- **Adaptive** prioritizes original frames. On a 144 Hz display with a steady
+  108 game frames per second, the budget is about 36 additional images per
+  second. The presenter uses the display's actual rate and the intervals
+  between game presentation packets. It discounts time spent acquiring
+  drawables, skips insertion when the queue is busy, and never carries
+  missed frames across a long pause. It requests at most one extra image
+  per pair. It cannot fill a refresh that has already passed.
+- **Metal ×2** schedules one intermediate between consecutive game frames.
+  On a 144 Hz display each pair occupies two refreshes. The game can
+  therefore run at about 72 FPS or below. This can look smoother if the
+  game already runs near half the display rate.
+- **Off** keeps the ordinary path on the next launch. Use it for games
+  where response to input matters most.
 
-For a comparison without a restart, launch with generation enabled. Press
-**⌃⇧7** while the game has focus, or use **Compare without generation** in
-**Graphics**. Repeat to resume. This comparison lasts only for the current
-session. It bypasses motion estimation and intermediate presentation, while
-keeping the same render scale, textures, game settings and two-frame queue
-limit. A fresh launch with generation off leaves the driver's queue setting
-alone. Allow a few seconds for the rolling measurements to settle.
+After launching with either generation mode, the selector also changes the
+running session and saves your preference for the next launch. Press **⌃⇧7**
+with the game focused or use **Compare without generation** for a temporary
+comparison. Repeat to restore the last enabled mode. Both switches discard
+old motion history. The temporary comparison keeps the same render scale,
+textures and two-frame queue limit. Starting the game with generation off
+leaves the driver's queue setting alone.
 
-The intermediate is queued as soon as the first drawable is available.
-The real frame keeps the game's completion signal and has its own drawable.
-The optional monitor reports **Game** and **Display** separately. Counts are
-based on Metal presentation callbacks, excluding skipped and duplicate
-timestamps. Estimated missed refreshes use the nominal display rate.
-A trace event and a displayed image can refer to different times.
+Both modes require a 120–240 Hz SDR output and a three-drawable Metal layer.
+A lower explicit cap or incompatible display keeps the ordinary presentation
+path. The renderer estimates motion from successive finished images after
+spatial scaling. It uses color alone. No Apple image model or game integration
+is required. A scene cut can repeat an image. Text, newly revealed surfaces
+or fast camera motion can show distortion. Irregular insertion can make some
+camera pans uneven. Motion history resets on resize or a pause of 50 ms.
+
+The monitor counts original and intermediate images from distinct nonzero
+Metal presentation timestamps. Input and simulation still follow the game's
+cadence. Both modes need two frames to estimate motion and can add delay.
+The report groups uninterrupted samples by mode. **Present to screen**
+measures time from the creation of an mtld3d presentation packet to the
+display of its original frame, including drawable waits. It excludes the
+earlier input and rendering stages. Estimated missed refreshes use the
+nominal display rate. A trace event and a displayed image can refer to
+different times.
 
 ### Switching applications
 

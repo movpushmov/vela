@@ -49,13 +49,17 @@ def check_site(tree):
     files = build["render"]()
     assert files == build["render"]()
     assert set(files) == {"index.html", "en/index.html", "assets/OFL.txt", "assets/icon.png",
-                          "assets/main.js", "assets/screen.css",
+                          "assets/main.js", "assets/screen.css", "assets/library.ru.png", "assets/library.en.png",
                           *(name.replace("site/art/", "assets/").replace("site/fonts/", "assets/")
                             for name in source.SITE_ASSETS)}
     for lang, name in (("ru", "index.html"), ("en", "en/index.html")):
         page = files[name].decode()
         assert f'<html lang="{lang}">' in page
         assert page.count("data-download") == 3
+        assert 'id="compare"' in page and 'id="speed"' not in page and 'id="play"' not in page
+        assert f"library.{lang}.png?v=" in page
+        assert all(f"{shot}.webp?v=" in page for shot in ("before", "after"))
+        assert "prototype" not in page.lower() and "прототип" not in page.lower()
         version = build["VERSION"]
         archive = f'https://github.com/movpushmov/vela/releases/download/v{version}/Vela-{version}-macOS-arm64.zip'
         assert page.count(f'href="{archive}"') == 4

@@ -32,7 +32,7 @@ Steam, Epic Games, GOG and the App Store belong to their respective owners. Vela
 
 ### Website
 
-The landing page uses [Manrope](https://github.com/googlefonts/manrope) by the Manrope Project Authors. The unmodified Latin and Cyrillic variable subsets come from Google Fonts (v23) and keep their [SIL Open Font License 1.1](site/fonts/OFL.txt). The three fictional game covers were made with OpenAI image generation for this demo. Store and platform marks identify their respective services. Website assets are separate from the macOS app.
+The landing page uses [Manrope](https://github.com/googlefonts/manrope) by the Manrope Project Authors. The unmodified Latin and Cyrillic variable subsets come from Google Fonts (v23) and keep their [SIL Open Font License 1.1](site/fonts/OFL.txt). The two fictional illustrations were made with OpenAI image generation. The before and after images illustrate local texture processing on the same view in *Prototype* (Radical Entertainment, Activision). Game imagery belongs to its respective owners and is excluded from Vela’s MIT license. Store and platform marks identify their respective services. Website assets are separate from the macOS app.
 
 ### Distribution scope
 

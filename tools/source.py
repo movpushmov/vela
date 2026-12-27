@@ -23,7 +23,8 @@ PUBLIC_IMAGES = {
 
 # The site has its own reviewed static assets. Never implicitly allow media.
 SITE_ASSETS = {
-    "site/art/compass.webp": "6454a1c22b36a144ec63a9a09fc4b0fea2d9f8e100c2ff99f1215a59eb34a850",
+    "site/art/before.webp": "a766493dbc75beddd6170d09ceede1391887286d31feaa19f969500ce87acbbc",
+    "site/art/after.webp": "4c71c6b718d0266596f273fc834b766ae8bdd200ee4c8e8d245d55f9798801e1",
     "site/art/orbital.webp": "c09cfddfac4a3da9a286d6d162d312e326b4be7dc6cb537c78abb903b592169b",
     "site/art/slipstream.webp": "25fa9dca24f09a9b124c53a5df52b86cad299cc4b986ea7967bf99dab6839068",
     "site/fonts/manrope-cyrillic.woff2": "93bef303b8220d2f59dbe8db119891c9f38d94f48a26d373c28256fb2b50cba7",
@@ -34,9 +35,9 @@ SITE_ASSETS = {
 # Wine installation creates extra files alongside these sources.
 GROUPS = {
     "": ".gitattributes .gitignore README.md README.ru.md CONTRIBUTING.md Info.plist build.sh".split() + list(NOTICES),
-    ".github/workflows": ["release.yml"],
-    "site": "README.md build.py template.html screen.css main.js symbols.svg en.json ru.json".split(),
-    "site/art": ["orbital.webp", "slipstream.webp", "compass.webp"],
+    ".github/workflows": ["release.yml", "site.yml"],
+    "site": "README.md build.py deploy.py template.html screen.css main.js symbols.svg en.json ru.json".split(),
+    "site/art": ["orbital.webp", "slipstream.webp", "before.webp", "after.webp"],
     "site/fonts": ["manrope-latin.woff2", "manrope-cyrillic.woff2", "OFL.txt"],
     "docs": ["Guide.ru.md", "TextureLab.md", *(Path(name).name for name in PUBLIC_IMAGES)],
     "src": """actions.te automatic.te base.te catalog.te companions.te compatibility.te
@@ -48,7 +49,7 @@ GROUPS = {
         run.c setup.c""".split(),
     "tests": """InstallerChecks.inc LibraryChecks.inc LocaleChecks.inc PanelChecks.inc
         TraceChecks.inc UpgradeChecks.inc WindowChecks.inc auto.c automatic.py companion.c companions.py
-        device.c dialogs.c dialogs.py folders.c folders.py frames.c installer.c lab.py
+        device.c deploy.py dialogs.c dialogs.py folders.c folders.py frames.c installer.c lab.py
         locales.py profiles.py releases.py results.py source.py interpolation.m texture_lab.m texture_profiles.py window_pointer.py""".split(),
     "tools": """architectures.py deps.py engines.sh fetch.sh icon.m lab.sh link.py locales.py publish.py releases.py resources.py runtime.sh
         source.py test-folder.sh test-install.sh test-picker.sh test.sh texture-driver.sh texture-lab.sh window-driver.sh""".split(),

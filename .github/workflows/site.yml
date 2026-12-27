@@ -1,0 +1,58 @@
+name: Deploy Vela website
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'site/**'
+      - 'docs/icon.png'
+      - 'docs/library.*.png'
+      - '.github/workflows/site.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vela-website-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'movpushmov/vela' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: vela-site
+      url: https://movpushmov.dev/vela/
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A queued job or a manual retry must never roll back a newer site.
+          ref: refs/heads/master
+          persist-credentials: false
+      - name: Build and check the static pages
+        run: |
+          python3 -B site/build.py
+          python3 -B tests/deploy.py
+          python3 -B site/deploy.py send build/site > "$RUNNER_TEMP/vela.payload"
+      - name: Activate the complete site
+        env:
+          DEPLOY_KEY: ${{ secrets.VELA_SITE_KEY }}
+          HOST_KEY: ${{ vars.VELA_SITE_HOST_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          keys=$(mktemp -d "$RUNNER_TEMP/vela-ssh.XXXXXXXX")
+          trap 'rm -f "$keys/identity" "$keys/known_hosts" && rmdir "$keys"' EXIT
+          test -n "$DEPLOY_KEY"
+          [[ $HOST_KEY =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+$ ]]
+          printf '%s\n' "$DEPLOY_KEY" > "$keys/identity"
+          printf 'movpushmov.dev %s\n' "$HOST_KEY" > "$keys/known_hosts"
+          unset DEPLOY_KEY
+          ssh -F /dev/null -T -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=20 \
+            -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 \
+            -o UserKnownHostsFile="$keys/known_hosts" -i "$keys/identity" \
+            -l vela-site movpushmov.dev publish-vela-v1 < "$RUNNER_TEMP/vela.payload"
+      - name: Compare all public files with this build
+        run: python3 -B site/deploy.py verify build/site

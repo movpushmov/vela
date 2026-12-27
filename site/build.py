@@ -12,7 +12,7 @@ REPO = "https://github.com/movpushmov/vela"
 HOME = "https://movpushmov.dev/vela/"
 # Known good fallback for offline viewing, no JS, or GitHub rate limits.
 VERSION = "2.8.1"
-IMAGES = ("orbital", "slipstream", "compass")
+IMAGES = ("orbital", "slipstream", "before", "after")
 FONTS = ("latin", "cyrillic")
 
 
@@ -51,7 +51,9 @@ def render():
         copy = json.loads(read(lang + ".json"))
         if keys != copy.keys():
             raise ValueError(f"Unmatched {lang} copy: {keys ^ copy.keys()}")
+        screenshot = f"library.{lang}.png"
         page = Template(template).substitute(
+            library=root + asset(screenshot, (SITE.parent / "docs" / screenshot).read_bytes()),
             lang=lang, root=root, canonical=HOME + folder, home=HOME,
             preview=HOME + paths["orbital"], symbols=symbols, repo=REPO,
             guide=REPO + ("/blob/master/docs/Guide.ru.md" if lang == "ru" else "#getting-started"),

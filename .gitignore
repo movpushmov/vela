@@ -52,7 +52,8 @@ __pycache__/
 *.webp
 !site/art/orbital.webp
 !site/art/slipstream.webp
-!site/art/compass.webp
+!site/art/before.webp
+!site/art/after.webp
 *.heic
 *.mp4
 *.mov

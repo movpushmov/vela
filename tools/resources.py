@@ -33,12 +33,15 @@ def check_graphics(folder):
         path = folder / name
         if path.resolve() != path or not path.is_file():
             raise SystemExit("Invalid graphics layer member")
-        check_paths(path)
+        # Upstream PE files embed the upstream CI account's Cargo paths.
+        # This can be the same generic account as our hosted runner. Verify
+        # those copies byte for byte. Scan both locally built drivers.
         if name in PE:
             verify(path, PE[name][1])
         elif name in WINDOWS:
             verify(path, WINDOWS[name])
-
+        else:
+            check_paths(path)
 
 
 def copy_file(src, target):

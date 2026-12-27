@@ -12,6 +12,7 @@ from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import source
+import resources
 
 
 def reject(call, *args):
@@ -111,6 +112,28 @@ def main():
             reject(source.check_paths, probe)
         probe.write_bytes(b"regular-symbol\0")
         source.check_paths(probe)
+
+        # An unmodified PE can contain the same generic runner path as
+        # the builder. A changed PE or a local driver with that path must fail.
+        graphics = tmp / "Graphics"
+        for name in resources.GRAPHICS:
+            path = graphics / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"driver")
+        pe = {name: (item[0], resources.digest(graphics / name)) for name, item in resources.PE.items()}
+        windows = {name: resources.digest(graphics / name) for name in resources.WINDOWS}
+        marker = str(source.BASE).encode()
+        path = graphics / "native/d3d9.dll"
+        path.write_bytes(marker)
+        pe["native/d3d9.dll"] = ("upstream", resources.digest(path))
+        with patch.object(resources, "PE", pe), patch.object(resources, "WINDOWS", windows):
+            resources.check_graphics(graphics)
+            for name in resources.GRAPHICS:
+                file = graphics / name
+                original = file.read_bytes()
+                file.write_bytes(original + marker)
+                reject(resources.check_graphics, graphics)
+                file.write_bytes(original)
         first, second = tmp / "one.zip", tmp / "two.zip"
         with contextlib.redirect_stdout(io.StringIO()):
             source.archive(first, sources)

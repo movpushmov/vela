@@ -7,8 +7,8 @@ import subprocess
 import sys
 import tempfile
 
-if len(sys.argv)<2 or set(sys.argv[2:]) - {"--require-model", "--require-spatial"}:
-    raise SystemExit("Usage: python3 tests/texture_profiles.py App.app [--require-model] [--require-spatial]")
+if len(sys.argv)<2 or set(sys.argv[2:]) - {"--require-model", "--require-spatial", "--require-window"}:
+    raise SystemExit("Usage: python3 tests/texture_profiles.py App.app [--require-model] [--require-spatial] [--require-window]")
 source = Path(sys.argv[1]).resolve(strict=True)
 info = plistlib.loads((source / "Contents/Info.plist").read_bytes())
 assert info["CFBundleIdentifier"] == "local.vela.metalfx"
@@ -44,7 +44,8 @@ with tempfile.TemporaryDirectory() as folder:
         return plan
 
     def ordinary(plan):
-        assert not {"VELA_TEXTURE_DIR", "WINEDLLPATH", "VELA_TEXTURE_INTERPOLATE", "VELA_TEXTURE_FRAMES_ONLY"}.intersection(plan["env"])
+        assert not {"VELA_TEXTURE_DIR", "WINEDLLPATH", "VELA_TEXTURE_INTERPOLATE", "VELA_TEXTURE_FRAMES_ONLY",
+                    "VELA_TEXTURE_FOCUS", "VELA_TEXTURE_GAME"}.intersection(plan["env"])
         assert ";d3d9=n" not in plan["env"].get("WINEDLLOVERRIDES", "")
 
     spec = audit()
@@ -71,12 +72,33 @@ with tempfile.TemporaryDirectory() as folder:
     spatial = config(renderScale=75) is not None
     if "--require-spatial" in sys.argv:
         assert spatial, "MetalFX Spatial unavailable"
+    driver = res / "TextureLayer/aarch64-unix/winevela.so"
+    window = driver.is_file()
+    if "--require-window" in sys.argv:
+        assert window, "Missing the optional window layer"
+    assert "VELA_TEXTURE_FOCUS" not in spec["env"]
+    assert config(keepRunning=True) is None
+    focus = audit()["env"]
+    if window:
+        assert focus["VELA_TEXTURE_FOCUS"] == "keep"
+        assert focus["VELA_TEXTURE_GAME"] == exe.name.lower()
+        assert focus["WINEDLLPATH"] == str(res / "TextureLayer")
+        assert "VELA_TEXTURE_INTERPOLATE" not in focus
+        # Packaging is optional. A partial driver must not create a hidden window.
+        driver.rename(driver.with_suffix(".off"))
+        assert "VELA_TEXTURE_FOCUS" not in audit()["env"]
+        driver.with_suffix(".off").rename(driver)
+    else:
+        assert "VELA_TEXTURE_FOCUS" not in focus
     for off in (False, "1", "true", 1, None):
+        assert config(keepRunning=off) is None
+        assert "VELA_TEXTURE_FOCUS" not in audit()["env"]
         assert config(frameGeneration=off) is None
         assert "VELA_TEXTURE_INTERPOLATE" not in audit()["env"]
-    state["games"] = [dict(card, frameGeneration=True)]
+    state["games"] = [dict(card, frameGeneration=True, keepRunning=True)]
     gen = audit()["env"]
     assert gen["VELA_TEXTURE_INTERPOLATE"]=="1"
+    assert ("VELA_TEXTURE_FOCUS" in gen) == window
     assert ("VELA_TEXTURE_FRAMES_ONLY" in gen) != with_model
     assert gen["MTLD3D_CONFIG"]=="present.maxFrameLatency=3"
     expected = (";" + scale(85)) if spatial else ""
@@ -99,7 +121,7 @@ with tempfile.TemporaryDirectory() as folder:
                           ("EpicGamesLauncher.exe", False), ("setup.exe", False)):
         candidate = games / name
         shutil.copyfile(helper, candidate)
-        state["games"] = [dict(card, path=str(candidate), frameGeneration=True, renderScale=75, meta=dict(bits=32, api=9))]
+        state["games"] = [dict(card, path=str(candidate), keepRunning=True, frameGeneration=True, renderScale=75, meta=dict(bits=32, api=9))]
         ordinary_plan = audit()
         ordinary(ordinary_plan)
         assert ordinary_plan["env"].get("MTLD3D_CONFIG") == (scale(75) if spatial and allowed else None)
@@ -107,7 +129,7 @@ with tempfile.TemporaryDirectory() as folder:
     for prop in (dict(engine="Wine Staging"), dict(isolated=True),
                  dict(renderer="OpenGL"), dict(meta=dict(bits=64, api=9)),
                  dict(meta=dict(bits=32, api=11))):
-        state["games"] = [dict(card, frameGeneration=True, **prop)]
+        state["games"] = [dict(card, keepRunning=True, frameGeneration=True, **prop)]
         ordinary(audit())
     state["games"] = [card]
     # A card with stale 32-bit metadata must never attach the 32-bit layer to a 64-bit PE.
@@ -121,7 +143,7 @@ with tempfile.TemporaryDirectory() as folder:
         ordinary(audit())
     for aid, matched in [("10150", True), ("10180", False), ("123", False)]:
         ref = dict(source="Steam", appID=aid, available=True)
-        state["games"] = [dict(card, frameGeneration=True, store=ref, renderScale=75)]
+        state["games"] = [dict(card, keepRunning=True, frameGeneration=True, store=ref, renderScale=75)]
         plan = audit()
         ordinary(plan)
         assert "MTLD3D_CONFIG" not in plan["env"]

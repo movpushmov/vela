@@ -203,11 +203,18 @@ export fn launchPlan(g:&Json,b:&Json,screen:&Json,mode:string=""):Result<Json,st
     // native D3D9 front end then resolves its Wine shim via WINEDLLPATH.
     if direct && tracked && engine=="mtld3d" && textureCandidate(g) && num(actual,"bits")==32 && startsWith(p,root()+"/Games/"){
         let imageModel=os("textureReady")=="1";
-        let interpolate=yes(g,"frameGeneration") && frameCandidate(g,b) && !yes(actual,"installer") && (num(actual,"api")==0 || num(actual,"api")==9);
-        if imageModel || interpolate{
+        let eligible=frameCandidate(g,b) && !yes(actual,"installer") && (num(actual,"api")==0 || num(actual,"api")==9);
+        let interpolate=yes(g,"frameGeneration") && eligible;
+        let preview=os("labPreview")=="1";
+        let background=eligible && (preview || yes(g,"keepRunning")) && os("windowLayer")=="1";
+        if imageModel || interpolate || background{
+            if !imageModel{set(env,"VELA_TEXTURE_FRAMES_ONLY","1");}
+            if background{
+                set(env,"VELA_TEXTURE_FOCUS",preview?"preview":"keep");
+                set(env,"VELA_TEXTURE_GAME",name);
+            }
             if interpolate{
                 set(env,"VELA_TEXTURE_INTERPOLATE","1");
-                if !imageModel{set(env,"VELA_TEXTURE_FRAMES_ONLY","1");}
                 let config=str(env,"MTLD3D_CONFIG");
                 if config!=""{config+=";";}
                 set(env,"MTLD3D_CONFIG",config+"present.maxFrameLatency=3");

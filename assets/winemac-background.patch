@@ -1,0 +1,808 @@
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -106,6 +106,11 @@
+ /* main */
+ extern int topmost_float_inactive;
+ extern bool capture_displays_for_fullscreen;
++/* Vela Lab, LGPL-2.1-or-later. Only the selected process in a disposable
++ * prefix keeps its Windows foreground while AppKit is inactive. */
++extern bool vela_background, vela_preview;
++extern bool vela_inactive(void);
++extern void vela_set_active(bool active);
+ extern bool left_option_is_alt;
+ extern bool right_option_is_alt;
+ extern bool left_command_is_ctrl;
+--- a/dlls/winemac.drv/macdrv_main.c
++++ b/dlls/winemac.drv/macdrv_main.c
+@@ -39,6 +39,33 @@
+ 
+ int topmost_float_inactive = TOPMOST_FLOAT_INACTIVE_NONFULLSCREEN;
+ bool capture_displays_for_fullscreen = false;
++bool vela_background, vela_preview;
++static bool vela_mac_active;
++
++bool vela_inactive(void)
++{
++    return vela_background && (vela_preview || !__atomic_load_n(&vela_mac_active, __ATOMIC_ACQUIRE));
++}
++
++void vela_set_active(bool active)
++{
++    __atomic_store_n(&vela_mac_active, active, __ATOMIC_RELEASE);
++}
++
++static bool vela_target(const WCHAR *appname, DWORD len)
++{
++    const char *target = getenv("VELA_TEXTURE_GAME");
++    DWORD i;
++    if (!getenv("VELA_TEXTURE_DIR") || !target || !len || len >= MAX_PATH || strlen(target) != len)
++        return false;
++    for (i = 0; i < len; ++i)
++    {
++        WCHAR ch = appname[i];
++        if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
++        if (ch > 127 || ch != (unsigned char)target[i]) return false;
++    }
++    return true;
++}
+ bool allow_vsync = true;
+ bool allow_set_gamma = true;
+ bool left_option_is_alt = false;
+@@ -395,6 +422,20 @@
+ 
+     /* Don't use appkey.  The DPI and monitor sizes should be consistent for all
+        processes in the prefix. */
++    if (vela_target(appname, len))
++    {
++        const char *mode = getenv("VELA_TEXTURE_FOCUS");
++        vela_preview = mode && !strcmp(mode, "preview");
++        vela_background = vela_preview || (mode && !strcmp(mode, "keep"));
++        if (vela_background)
++        {
++            capture_displays_for_fullscreen = false;
++            topmost_float_inactive = TOPMOST_FLOAT_INACTIVE_NONE;
++            enable_app_nap = false;
++            if (vela_preview) use_gcmouse = allow_set_gamma = false;
++        }
++    }
++
+     if (!get_config_key(hkey, NULL, "RetinaMode", buffer, sizeof(buffer)))
+         retina_enabled = IS_OPTION_TRUE(buffer[0]);
+ 
+--- a/dlls/winemac.drv/cocoa_app.h
++++ b/dlls/winemac.drv/cocoa_app.h
+@@ -59,6 +59,10 @@
+     NSEvent* lastFlagsChanged;
+     BOOL inputSourceIsInputMethod;
+     uint32_t pressedKeyCodes[128 / 32];
++    NSInteger velaKeyOwners[128]; /* window numbers, never dangling object pointers */
++    void *velaMouseOwners[5];
++    NSUInteger velaSuppressedModifiers;
++    BOOL velaHasResigned;
+ 
+     CGFloat primaryScreenHeight;
+     BOOL primaryScreenHeightValid;
+@@ -131,7 +135,8 @@
+ 
+     - (BOOL) waitUntilQueryDone:(bool*)done timeout:(NSDate*)timeout processEvents:(BOOL)processEvents;
+ 
+-    - (void) noteKey:(uint16_t)keyCode pressed:(BOOL)pressed;
++    - (void) noteKey:(uint16_t)keyCode pressed:(BOOL)pressed window:(WineWindow*)window;
++    - (NSUInteger) velaFilterModifiers:(NSUInteger)flags;
+ 
+     - (void) window:(WineWindow*)window isBeingDragged:(BOOL)dragged;
+     - (void) windowWillOrderOut:(WineWindow*)window;
+--- a/dlls/winemac.drv/cocoa_window.h
++++ b/dlls/winemac.drv/cocoa_window.h
+@@ -122,6 +122,7 @@
+     - (void) updateFullscreen;
+     - (BOOL) coversMenuBarScreen;
+ 
++    - (void) velaResetModifiers;
+     - (void) postKeyEvent:(NSEvent *)theEvent;
+     - (void) postBroughtForwardEvent;
+     - (void) restoreFromOrderOutForMinimize;
+--- a/dlls/winemac.drv/cocoa_main.m
++++ b/dlls/winemac.drv/cocoa_main.m
+@@ -61,6 +61,9 @@
+            the loaded images and can crash if a Wine thread unloads a
+            library at the same time. */
+         [[NSUserDefaults standardUserDefaults] registerDefaults:@{ @"NSUseActiveDisplayForMainScreen": @YES }];
++
++        if (vela_preview && [NSApp activationPolicy] == NSApplicationActivationPolicyRegular)
++            [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+ 
+         if ([NSApp respondsToSelector:@selector(setWineController:)])
+         {
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -245,6 +245,15 @@
+ 
+     - (void) transformProcessToForeground:(BOOL)activateIfTransformed
+     {
++        if (vela_background)
++        {
++            static dispatch_once_t once;
++            dispatch_once(&once, ^{
++                [[[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
++                                                               reason:@"Vela MetalFX rendering"] retain];
++            });
++            if (vela_preview) return;
++        }
+         if ([NSApp activationPolicy] != NSApplicationActivationPolicyRegular)
+         {
+             NSMenu* mainMenu;
+@@ -258,7 +267,7 @@
+             if (activateIfTransformed)
+                 [self tryToActivateIgnoringOtherApps:YES];
+ 
+-            if (!enable_app_nap)
++            if (!enable_app_nap && !vela_background)
+             {
+                 [[[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
+                                                                 reason:@"Running Windows program"] retain]; // intentional leak
+@@ -387,6 +396,7 @@
+        had made the foreground window. */
+     - (void) windowGotFocus:(WineWindow*)window requested:(BOOL)requested
+     {
++        if (vela_preview) return;
+         HWND hwnd = macdrv_get_window_hwnd(window);
+ 
+         if (hwnd && !macdrv_window_got_focus(hwnd, requested))
+@@ -580,6 +590,7 @@
+ 
+     - (void) adjustWindowLevels:(BOOL)active
+     {
++        if (vela_inactive()) active = NO;
+         NSArray* windowNumbers;
+         NSMutableArray* wineWindows;
+         NSNumber* windowNumber;
+@@ -625,7 +636,7 @@
+             NSInteger newLevel = [window minimumLevelForActive:active];
+ 
+             /* The Dock is hidden while a window covers the screen. */
+-            if (window.floating && !window.fullscreen)
++            if (window.floating && !window.fullscreen && (!vela_background || active))
+             {
+                 if (minFloatingLevel <= maxNonfloatingLevel)
+                     minFloatingLevel = maxNonfloatingLevel + 1;
+@@ -661,7 +672,7 @@
+                     // of its new level. -setLevel: is documented to do that on
+                     // its own, but that's buggy on Ventura. Since we're looping
+                     // back-to-front here, -orderFront: will do the right thing.
+-                    [window orderFront:nil];
++                    if (!vela_inactive()) [window orderFront:nil];
+                 }
+             }
+ 
+@@ -690,7 +701,7 @@
+                 [window isOnActiveSpace])
+             {
+                 NSInteger origLevel = [window level];
+-                NSInteger newLevel = [window minimumLevelForActive:YES];
++                NSInteger newLevel = [window minimumLevelForActive:!vela_inactive()];
+                 NSInteger maxLevelForType = window.floating ? maxLevel : maxNonfloatingLevel;
+ 
+                 if (newLevel < maxLevelForType)
+@@ -713,6 +724,7 @@
+        applicationDidBecomeActive: computes them again. */
+     - (void) updateFullscreenPresentation:(BOOL)active
+     {
++        if (vela_inactive()) return;
+         NSApplicationPresentationOptions current = [NSApp presentationOptions];
+         NSApplicationPresentationOptions options = current & NSApplicationPresentationDisableCursorLocationAssistance;
+         WineWindow* window;
+@@ -761,6 +773,7 @@
+        after the minimize if a window still covers the screen. */
+     - (void) prepareToMiniaturize
+     {
++        if (vela_inactive()) return;
+         NSApplicationPresentationOptions hidden = NSApplicationPresentationHideDock | NSApplicationPresentationHideMenuBar;
+         NSApplicationPresentationOptions current = [NSApp presentationOptions];
+ 
+@@ -999,7 +1012,7 @@
+             /* While the application is inactive, a request for the mode the
+                display really has, such as the reset after a mode set while
+                inactive, drops the mode that was waiting for the activation. */
+-            if (latentMode && ![NSApp isActive])
++            if (latentMode && (vela_inactive() || ![NSApp isActive]))
+             {
+                 CGDisplayModeRef realMode = CGDisplayCopyDisplayMode(displayID);
+                 BOOL isRealMode = realMode && [self mode:mode isMode:realMode];
+@@ -1025,7 +1038,7 @@
+                Command-Tab nor passes the key to the application, so the user
+                could not leave.  The modes are given back when the application
+                is deactivated (applicationDidResignActive:). */
+-            if ([NSApp isActive])
++            if ([NSApp isActive] && !vela_inactive())
+             {
+                 // If we don't know the original mode of the display, the current
+                 // mode must be the original.  We should re-query the current mode
+@@ -1111,6 +1124,7 @@
+        window:willUseFullScreenPresentationOptions: sets the bit. */
+     - (void) updateCursorLocationAssistance
+     {
++        if (vela_inactive()) return;
+         NSApplicationPresentationOptions current, options;
+ 
+         if (![NSApp isActive]) return;
+@@ -1135,6 +1149,7 @@
+        Ordinary updates on every mouse move keep the check, which is cheap. */
+     - (void) updateCursor:(BOOL)force
+     {
++        if (vela_inactive()) return;
+         if (force || lastTargetWindow)
+         {
+             if (clientWantsCursorHidden)
+@@ -1172,6 +1187,7 @@
+        changes shares the deferred update, which waits for the last one. */
+     - (void) reassertCursorSoon
+     {
++        if (vela_inactive()) return;
+         cursorReassertTime = [[NSProcessInfo processInfo] systemUptime];
+         if (!cursorReassertScheduled)
+         {
+@@ -1417,6 +1433,7 @@
+ 
+     - (BOOL) setCursorPosition:(CGPoint)pos
+     {
++        if (vela_inactive()) return YES;
+         BOOL ret;
+ 
+         if ([windowsBeingDragged count])
+@@ -1468,6 +1485,7 @@
+ 
+     - (BOOL) startClippingCursor:(CGRect)rect
+     {
++        if (vela_inactive()) return YES;
+         if (!clipCursorHandler) {
+             if (use_confinement_cursor_clipping && [WineConfinementClipCursorHandler isAvailable])
+                 clipCursorHandler = [[WineConfinementClipCursorHandler alloc] init];
+@@ -1508,16 +1526,31 @@
+         return clipCursorHandler.clippingCursor;
+     }
+ 
++    /* A reverse switch can activate us with Shift still down. Do not
++       synthesize a Windows press when the other modifier is released. */
++    - (NSUInteger) velaFilterModifiers:(NSUInteger)flags
++    {
++        velaSuppressedModifiers &= flags;
++        if (velaSuppressedModifiers & NX_COMMANDMASK)
++            flags &= ~(NX_COMMANDMASK | NX_DEVICELCMDKEYMASK | NX_DEVICERCMDKEYMASK);
++        if (velaSuppressedModifiers & NX_SHIFTMASK)
++            flags &= ~(NX_SHIFTMASK | NX_DEVICELSHIFTKEYMASK | NX_DEVICERSHIFTKEYMASK);
++        return flags;
++    }
++
+     - (BOOL) isKeyPressed:(uint16_t)keyCode
+     {
++        if (keyCode >= sizeof(pressedKeyCodes) * 8) return NO;
+         int bits = sizeof(pressedKeyCodes[0]) * 8;
+         int index = keyCode / bits;
+         uint32_t mask = 1 << (keyCode % bits);
+         return (pressedKeyCodes[index] & mask) != 0;
+     }
+ 
+-    - (void) noteKey:(uint16_t)keyCode pressed:(BOOL)pressed
+-    {
++    - (void) noteKey:(uint16_t)keyCode pressed:(BOOL)pressed window:(WineWindow*)window
++    {
++        if (keyCode >= sizeof(pressedKeyCodes) * 8) return;
++        if (vela_background) velaKeyOwners[keyCode] = pressed ? window.windowNumber : 0;
+         int bits = sizeof(pressedKeyCodes[0]) * 8;
+         int index = keyCode / bits;
+         uint32_t mask = 1 << (keyCode % bits);
+@@ -1877,6 +1910,8 @@
+                     }
+                 }
+ 
++                if (vela_background && button < ARRAY_SIZE(velaMouseOwners))
++                    velaMouseOwners[button] = pressed ? macdrv_get_window_hwnd(window) : NULL;
+                 macdrv_send_mouse_input(macdrv_get_window_hwnd(window), flags, floor(pt.x), floor(pt.y),
+                                         data, time_ms, NULL);
+             }
+@@ -2075,6 +2110,8 @@
+     // then call -didSendEvent:.
+     - (BOOL) handleEvent:(NSEvent*)anEvent
+     {
++        /* Skip Wine routing but let AppKit process the click that reactivates us. */
++        if (vela_inactive()) return NO;
+         BOOL ret = FALSE;
+         NSEventType type = [anEvent type];
+ 
+@@ -2115,7 +2152,13 @@
+             if ([self isKeyPressed:keyCode])
+             {
+                 WineWindow* window = (WineWindow*)[anEvent window];
+-                [self noteKey:keyCode pressed:FALSE];
++                if (vela_background)
++                {
++                    WineWindow *owner = (WineWindow*)[NSApp windowWithWindowNumber:velaKeyOwners[keyCode]];
++                    if ([owner isKindOfClass:[WineWindow class]] && !owner.closing) window = owner;
++                    else if (![window isKindOfClass:[WineWindow class]]) window = (WineWindow*)[NSApp keyWindow];
++                }
++                else [self noteKey:keyCode pressed:FALSE window:nil];
+                 if ([window isKindOfClass:[WineWindow class]])
+                     [window postKeyEvent:anEvent];
+             }
+@@ -2126,6 +2169,9 @@
+ 
+     - (void) didSendEvent:(NSEvent*)anEvent
+     {
++        /* With no display capture, macOS owns Cmd-Tab in both directions.
++           The legacy fallback hides Wine or activates Finder, ignoring Shift. */
++        if (vela_background) return;
+         NSEventType type = [anEvent type];
+ 
+         if (type == NSEventTypeKeyDown && ![anEvent isARepeat] && [anEvent keyCode] == kVK_Tab)
+@@ -2347,6 +2393,8 @@
+ 
+     - (void) tryToActivateIgnoringOtherApps:(BOOL)ignore
+     {
++        /* The first launch may activate. After that, only the user may return. */
++        if (vela_preview || (vela_background && velaHasResigned)) return;
+         NSProcessInfo *processInfo;
+         NSString *configDir, *prefix;
+         NSDictionary *userInfo;
+@@ -2563,6 +2611,13 @@
+ 
+     - (void)applicationDidBecomeActive:(NSNotification *)notification
+     {
++        if (vela_preview) return;
++        if (vela_background)
++        {
++            if (vela_inactive())
++                velaSuppressedModifiers = [NSEvent modifierFlags] & (NX_COMMANDMASK | NX_SHIFTMASK);
++            vela_set_active(true);
++        }
+         NSNumber* displayID;
+         NSDictionary* modesToRealize = [latentDisplayModes autorelease];
+ 
+@@ -2591,6 +2646,32 @@
+         if (beenActive)
+             [self unminimizeWindowIfNoneVisible];
+         beenActive = TRUE;
++
++        if (vela_background && [NSApp isActive])
++        {
++            /* No Windows activation message is generated on return when
++               the game has kept the Win32 foreground all along. */
++            if (![NSApp keyWindow])
++            {
++                HWND foreground = NtUserGetForegroundWindow();
++                for (WineWindow *window in [NSApp windows])
++                    if ([window isKindOfClass:[WineWindow class]] && !window.closing &&
++                        macdrv_get_window_hwnd(window) == foreground &&
++                        [window isVisible] && [window isOnActiveSpace] &&
++                        ![window isMiniaturized] && [window canBecomeKeyWindow])
++                    {
++                        [window orderFront:nil];
++                        [window makeKeyWindow];
++                        break;
++                    }
++            }
++            if (velaHasResigned && [[NSApp keyWindow] isKindOfClass:[WineWindow class]] &&
++                !self.clippingCursor)
++            {
++                RECT clip;
++                if (NtUserGetClipCursor(&clip)) macdrv_clip_cursor(cgrect_from_rect(clip));
++            }
++        }
+ 
+         // If a Wine process terminates abruptly while it has the display captured
+         // and switched to a different resolution, Mac OS X will uncapture the
+@@ -2622,6 +2703,9 @@
+ 
+     - (void) reportAppDeactivated
+     {
++        /* The native confinement was already removed in willResign. Preserve
++           the logical Windows clip and foreground for an explicit user return. */
++        if (vela_background) return;
+         HWND foreground = NtUserGetForegroundWindow();
+         WineWindow* window;
+ 
+@@ -2715,6 +2799,7 @@
+ 
+     - (void)applicationWillBecomeActive:(NSNotification *)notification
+     {
++        if (vela_preview) return;
+         TRACE("\n");
+ 
+         /* cancel a pending deactivation from the permission prompt */
+@@ -2723,8 +2808,68 @@
+         macdrv_update_clipboard_async();
+     }
+ 
++    /* Match only presses we actually delivered. Queue releases on their
++       original Wine threads even if Win32 foreground is already changing.
++       These are internal driver events, never injected macOS input. */
++    - (void) velaReleaseInput
++    {
++        WineWindow *fallback = nil;
++        static const unsigned int up[] = { MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTUP,
++                                           MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_XUP, MOUSEEVENTF_XUP };
++        unsigned long now = NtGetTickCount();
++
++        for (WineWindow *window in keyWindows)
++            if ([window isKindOfClass:[WineWindow class]] && !window.closing)
++            {
++                fallback = window;
++                break;
++            }
++        for (WineWindow *window in [NSApp windows])
++            if ([window isKindOfClass:[WineWindow class]] && !window.closing)
++            {
++                if (!fallback) fallback = window;
++                [window velaResetModifiers];
++            }
++        self.lastFlagsChanged = nil;
++        for (uint16_t code = 0; code < ARRAY_SIZE(velaKeyOwners); ++code)
++        {
++            if (![self isKeyPressed:code]) continue;
++            WineWindow *window = (WineWindow*)[NSApp windowWithWindowNumber:velaKeyOwners[code]];
++            if (![window isKindOfClass:[WineWindow class]] || window.closing) window = fallback;
++            if (window)
++            {
++                macdrv_event *event = macdrv_create_event(KEY_RELEASE, window);
++                event->key.keycode = code;
++                event->key.modifiers = 0;
++                event->key.time_ms = now;
++                [window.queue postEvent:event];
++                macdrv_release_event(event);
++            }
++            [self noteKey:code pressed:NO window:nil];
++        }
++        for (unsigned int button = 0; button < ARRAY_SIZE(velaMouseOwners); ++button)
++        {
++            if (!velaMouseOwners[button]) continue;
++            macdrv_send_mouse_input(velaMouseOwners[button], up[button], 0, 0,
++                                    button >= 3 ? 1u << (button - 3) : 0, now, NULL);
++            velaMouseOwners[button] = NULL;
++        }
++        unmatchedMouseDowns = 0;
++        mouseMoveDeltaX = mouseMoveDeltaY = accumScrollX = accumScrollY = 0;
++        lastTargetWindow = nil;
++        [self releaseMouseCapture];
++        self.mouseCaptureWindow = nil;
++    }
++
+     - (void)applicationWillResignActive:(NSNotification *)notification
+     {
++        if (vela_background)
++        {
++            velaHasResigned = YES;
++            vela_set_active(false);
++            [self stopClippingCursor];
++            [self velaReleaseInput];
++        }
+         TRACE("\n");
+         [self adjustWindowLevels:NO];
+     }
+@@ -3085,7 +3230,8 @@
+     [window.queue discardEventsMatchingMask:event_mask_for_type(RELEASE_CAPTURE) forWindow:window];
+ 
+     OnMainThread(^{
+-        [[WineApplicationController sharedController] setMouseCaptureWindow:window];
++        if (!window || !vela_inactive())
++            [[WineApplicationController sharedController] setMouseCaptureWindow:window];
+     });
+ }
+ 
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -81,7 +81,7 @@
+     }
+     else style_mask = NSWindowStyleMaskBorderless;
+ 
+-    if (wf->prevents_app_activation) style_mask |= NSWindowStyleMaskNonactivatingPanel;
++    if (vela_preview || wf->prevents_app_activation) style_mask |= NSWindowStyleMaskNonactivatingPanel;
+ 
+     return style_mask;
+ }
+@@ -1191,6 +1191,11 @@
+         /* Standardize windows to eliminate differences between titled and
+            borderless windows and between NSWindow and NSPanel. */
+         [window setHidesOnDeactivate:NO];
++        if (vela_preview)
++        {
++            [window setIgnoresMouseEvents:YES];
++            [window setAlphaValue:0];
++        }
+         [window setReleasedWhenClosed:NO];
+         /* Each animated order-in or close leaves a GCD worker thread waiting
+            in -[NSAnimation _runBlocking] permanently (macOS 27).  Enough of
+@@ -1200,7 +1205,7 @@
+         [window disableCursorRects];
+         [window setShowsResizeIndicator:NO];
+         [window setHasShadow:wf->shadow];
+-        [window setAcceptsMouseMovedEvents:YES];
++        [window setAcceptsMouseMovedEvents:!vela_preview];
+         [window setDelegate:window];
+         [window setBackgroundColor:[NSColor clearColor]];
+         [window setOpaque:NO];
+@@ -1210,23 +1215,26 @@
+         window->savedContentMaxSize = NSMakeSize(FLT_MAX, FLT_MAX);
+         window->resizable = wf->resizable;
+ 
+-        [window registerForDraggedTypes:@[@"public.data" /* UTTypeData */, @"public.content" /* UTTypeContent */]];
++        if (!vela_preview) [window registerForDraggedTypes:@[@"public.data" /* UTTypeData */, @"public.content" /* UTTypeContent */]];
+ 
+         contentView = [[[WineContentView alloc] initWithFrame:NSZeroRect] autorelease];
+         if (!contentView)
+             return nil;
+ 
+-        /* We use tracking areas in addition to setAcceptsMouseMovedEvents:YES
+-           because they give us mouse moves in the background. */
+-        trackingArea = [[[NSTrackingArea alloc] initWithRect:[contentView bounds]
+-                                                     options:(NSTrackingMouseMoved |
+-                                                              NSTrackingActiveAlways |
+-                                                              NSTrackingInVisibleRect)
+-                                                       owner:window
+-                                                    userInfo:nil] autorelease];
+-        if (!trackingArea)
+-            return nil;
+-        [contentView addTrackingArea:trackingArea];
++        if (!vela_preview)
++        {
++            /* We use tracking areas in addition to setAcceptsMouseMovedEvents:YES
++               because they give us mouse moves in the background. */
++            trackingArea = [[[NSTrackingArea alloc] initWithRect:[contentView bounds]
++                                                         options:(NSTrackingMouseMoved |
++                                                                  (vela_background ? NSTrackingActiveInActiveApp : NSTrackingActiveAlways) |
++                                                                  NSTrackingInVisibleRect)
++                                                           owner:window
++                                                        userInfo:nil] autorelease];
++            if (!trackingArea)
++                return nil;
++            [contentView addTrackingArea:trackingArea];
++        }
+ 
+         [window setContentView:contentView];
+         [window setInitialFirstResponder:contentView];
+@@ -1343,7 +1351,7 @@
+         NSUInteger currentStyle = [self styleMask];
+         NSUInteger newStyle = style_mask_for_features(wf) | (currentStyle & ~usedStyles);
+ 
+-        self.preventsAppActivation = wf->prevents_app_activation;
++        self.preventsAppActivation = vela_preview || wf->prevents_app_activation;
+ 
+         if (newStyle != currentStyle)
+         {
+@@ -1548,11 +1556,11 @@
+         }
+ 
+         behavior = NSWindowCollectionBehaviorDefault;
+-        if (state->excluded_by_expose)
++        if (vela_preview || state->excluded_by_expose)
+             behavior |= NSWindowCollectionBehaviorTransient;
+         else
+             behavior |= NSWindowCollectionBehaviorManaged;
+-        if (state->excluded_by_cycle)
++        if (vela_preview || state->excluded_by_cycle)
+         {
+             behavior |= NSWindowCollectionBehaviorIgnoresCycle;
+             if ([self isOrderedIn])
+@@ -1897,7 +1905,7 @@
+             WineWindow* other;
+ 
+             [controller transformProcessToForeground:!self.preventsAppActivation];
+-            if ([NSApp isHidden])
++            if (!vela_inactive() && [NSApp isHidden])
+                 [NSApp unhide:nil];
+             wasVisible = [self isVisible];
+ 
+@@ -1971,7 +1979,8 @@
+                 next = [controller frontWineWindow];
+                 if (next && [self level] < [next level])
+                     [self setLevel:[next level]];
+-                [self orderFront:nil];
++                if (!vela_inactive()) [self orderFront:nil];
++                else if (!wasVisible) [self orderBack:nil];
+                 needAdjustWindowLevels = TRUE;
+             }
+             pendingOrderOut = FALSE;
+@@ -2328,6 +2337,7 @@
+ 
+     - (void) makeFocused:(BOOL)activate
+     {
++        if (vela_preview) return;
+         if (activate)
+         {
+             WineApplicationController *controller = [WineApplicationController sharedController];
+@@ -2335,6 +2345,7 @@
+             [controller tryToActivateIgnoringOtherApps:YES];
+         }
+ 
++        if (vela_inactive()) return;
+         causing_becomeKeyWindow = self;
+         [self makeKeyWindow];
+         causing_becomeKeyWindow = nil;
+@@ -2371,15 +2382,27 @@
+ 
+         macdrv_release_event(event);
+ 
+-        [controller noteKey:keyCode pressed:pressed];
++        [controller noteKey:keyCode pressed:pressed window:self];
++    }
++
++    - (void) velaResetModifiers
++    {
++        lastModifierFlags &= NX_ALPHASHIFTMASK;
+     }
+ 
+     - (void) postKeyEvent:(NSEvent *)theEvent
+     {
++        if (vela_inactive()) return;
++        /* AppKit has already handled the event. Don't turn either system
++           switch direction into a Windows Alt-Tab or Ctrl-Tab. A plain Tab
++           already pressed before Command must still get its matching up. */
++        if (vela_background && theEvent.type == NSEventTypeKeyDown && theEvent.keyCode == kVK_Tab &&
++            (theEvent.modifierFlags & NSEventModifierFlagCommand) &&
++            !(theEvent.modifierFlags & (NSEventModifierFlagControl | NSEventModifierFlagOption))) return;
+         [self flagsChanged:theEvent];
+         [self postKey:[theEvent keyCode]
+               pressed:[theEvent type] == NSEventTypeKeyDown
+-            modifiers:adjusted_modifiers_for_settings([theEvent modifierFlags])
++            modifiers:vela_background ? lastModifierFlags : adjusted_modifiers_for_settings([theEvent modifierFlags])
+                 event:theEvent];
+     }
+ 
+@@ -2601,6 +2624,7 @@
+      */
+     - (BOOL) canBecomeKeyWindow
+     {
++        if (vela_preview) return NO;
+         if (causing_becomeKeyWindow == self) return YES;
+         if (self.disabled || self.noForeground) return NO;
+         if ([self isKeyWindow]) return YES;
+@@ -2676,6 +2700,7 @@
+ 
+     - (BOOL) isExcludedFromWindowsMenu
+     {
++        if (vela_preview) return YES;
+         return !([self collectionBehavior] & NSWindowCollectionBehaviorParticipatesInCycle);
+     }
+ 
+@@ -3073,6 +3098,7 @@
+ 
+     - (void) flagsChanged:(NSEvent *)theEvent
+     {
++        if (vela_inactive()) return;
+         static const struct {
+             NSUInteger  mask;
+             uint16_t    keycode;
+@@ -3088,7 +3114,10 @@
+             { NX_DEVICERCMDKEYMASK,     kVK_RightCommand },
+         };
+ 
+-        NSUInteger modifierFlags = adjusted_modifiers_for_settings([theEvent modifierFlags]);
++        NSUInteger modifierFlags = [theEvent modifierFlags];
++        if (vela_background)
++            modifierFlags = [[WineApplicationController sharedController] velaFilterModifiers:modifierFlags];
++        modifierFlags = adjusted_modifiers_for_settings(modifierFlags);
+         NSUInteger changed;
+         int i, last_changed;
+ 
+@@ -3173,7 +3202,7 @@
+     - (void)windowDidBecomeKey:(NSNotification *)notification
+     {
+         WineApplicationController* controller = [WineApplicationController sharedController];
+-        NSEvent* event = [controller lastFlagsChanged];
++        NSEvent* event = vela_background ? nil : [controller lastFlagsChanged];
+ 
+         TRACE("win %p/%p\n", self.hwnd, self);
+ 
+@@ -3225,7 +3254,7 @@
+         if (![self parentWindow])
+             [self postBroughtForwardEvent];
+ 
+-        if (!self.disabled && !self.noForeground)
++        if (!vela_inactive() && !self.disabled && !self.noForeground)
+         {
+             causing_becomeKeyWindow = self;
+             [self makeKeyWindow];
+@@ -3352,6 +3381,17 @@
+             return;
+         }
+ 
++        if (vela_background)
++        {
++            /* The key window may resign before applicationWillResignActive:.
++               Let an in-process focus transfer finish before testing. */
++            if (vela_inactive() || ![NSApp isActive] || self.fullscreen) return;
++            dispatch_async(dispatch_get_main_queue(), ^{
++                if (!self.closing && !vela_inactive() && [NSApp isActive] && ![NSApp keyWindow])
++                    macdrv_window_lost_focus(self.hwnd);
++            });
++            return;
++        }
+         macdrv_window_lost_focus(hwnd);
+     }
+ 
+@@ -4039,7 +4079,7 @@
+ @autoreleasepool
+ {
+     OnMainThread(^{
+-        [window setAlphaValue:alpha];
++        [window setAlphaValue:vela_preview ? 0 : alpha];
+     });
+ }
+ }
+--- a/dlls/winemac.drv/keyboard.c
++++ b/dlls/winemac.drv/keyboard.c
+@@ -1451,6 +1451,10 @@
+ 
+     TRACE_(key)("hwnd %p mod_flags 0x%04x vkey 0x%04x\n", hwnd, mod_flags, vkey);
+ 
++    /* Never claim a system-wide Carbon shortcut for the rendering process.
++       Wine still handles its local hotkeys when receiving keyboard input. */
++    if (vela_background) return TRUE;
++
+     /* Find the Mac keycode corresponding to the vkey */
+     for (keyc = 0; keyc < ARRAY_SIZE(thread_data->keyc2vkey); keyc++)
+         if (thread_data->keyc2vkey[keyc] == vkey) break;
+--- a/dlls/winemac.drv/systray.c
++++ b/dlls/winemac.drv/systray.c
+@@ -240,6 +240,7 @@
+  */
+ LRESULT macdrv_NotifyIcon(HWND hwnd, UINT msg, NOTIFYICONDATAW *data)
+ {
++    if (vela_preview) return TRUE;
+     BOOL ret = FALSE;
+     struct tray_icon *icon;
+ 
+--- a/dlls/winemac.drv/cocoa_gcmouse.m
++++ b/dlls/winemac.drv/cocoa_gcmouse.m
+@@ -42,6 +42,7 @@
+     [input setMouseMovedHandler:^(GCMouseInput *input, float delta_x, float delta_y) {
+         struct raw_mouse raw;
+ 
++        if (vela_inactive()) { remainder_x = remainder_y = 0; return; }
+         remainder_x += delta_x;
+         remainder_y -= delta_y;
+         raw.data[0].x = remainder_x;
+--- a/dlls/winemac.drv/mouse.c
++++ b/dlls/winemac.drv/mouse.c
+@@ -646,6 +646,7 @@
+ 
+     TRACE("%s %u\n", wine_dbgstr_rect(clip), reset);
+ 
++    if (!reset && clip && vela_inactive()) return TRUE;
+     if (!reset && clip)
+     {
+         rect = CGRectMake(clip->left, clip->top, max(1, clip->right - clip->left),
+@@ -669,6 +670,7 @@
+     CGPoint pt, warped;
+     BOOL ret;
+ 
++    if (vela_inactive()) return TRUE;
+     ret = macdrv_get_cursor_position(&pt);
+     if (ret)
+     {
+@@ -700,6 +702,7 @@
+ 
+     if (!thread_data) return;
+ 
++    if (hwnd && vela_inactive()) return;
+     thread_data->capture_window = cocoa_window;
+     macdrv_set_mouse_capture_window(cocoa_window);
+ }
+@@ -762,6 +765,7 @@
+ 
+     TRACE("%p %p\n", hwnd, cursor);
+ 
++    if (vela_preview) return;
+     if (cursor)
+     {
+         ICONINFOEXW info;
+@@ -855,7 +859,9 @@
+  */
+ BOOL macdrv_SetCursorPos(INT x, INT y)
+ {
+-    BOOL ret = macdrv_set_cursor_position(CGPointMake(x, y));
++    BOOL ret;
++    if (vela_inactive()) return TRUE;
++    ret = macdrv_set_cursor_position(CGPointMake(x, y));
+     if (ret)
+         TRACE("warped to %d,%d\n", x, y);
+     else

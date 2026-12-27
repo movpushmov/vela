@@ -27,7 +27,7 @@ export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=builder"$'\x1f'"--rema
 cargo +stable rustc --locked --offline --profile production --target aarch64-apple-darwin \
     -p mtld3d-unix --crate-type cdylib -- -C link-arg=-Wl,-install_name,@rpath/mtld3d.so \
     -C link-arg="$work/TextureLab.o" \
-    -C link-arg=-Wl,-framework,Metal,-framework,VideoToolbox,-framework,Foundation,-framework,CoreVideo,-framework,CoreMedia,-framework,QuartzCore
+    -C link-arg=-Wl,-framework,Metal,-framework,VideoToolbox,-framework,Foundation,-framework,CoreVideo,-framework,CoreMedia,-framework,QuartzCore,-framework,AppKit
 cp "$CARGO_TARGET_DIR/aarch64-apple-darwin/production/libmtld3d_unix.dylib" "$work/mtld3d.so"
 xcrun strip -S -x "$work/mtld3d.so"
 codesign --sign - --force --timestamp=none "$work/mtld3d.so"

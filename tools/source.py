@@ -39,10 +39,10 @@ GROUPS = {
         device.c dialogs.c dialogs.py folders.c folders.py frames.c installer.c lab.py
         locales.py profiles.py releases.py results.py source.py interpolation.m texture_lab.m texture_profiles.py""".split(),
     "tools": """architectures.py deps.py engines.sh fetch.sh icon.m lab.sh link.py locales.py publish.py releases.py resources.py runtime.sh
-        source.py test-folder.sh test-install.sh test-picker.sh test.sh texture-driver.sh texture-lab.sh""".split(),
+        source.py test-folder.sh test-install.sh test-picker.sh test.sh texture-driver.sh texture-lab.sh window-driver.sh""".split(),
     "native/texturelab": ["TextureLab.m","Cache.inc","Scaler.inc","Color.inc",
-                          "FrameGeneration.inc","FrameMetrics.inc","Interpolator.inc","Motion.metal"],
-    "assets": (*STATIC, "mtld3d-Texture.patch"),
+                          "FrameGeneration.inc","FrameMetrics.inc","Interpolator.inc","Motion.metal","Preview.inc"],
+    "assets": (*STATIC, "mtld3d-Texture.patch","winemac-background.patch"),
     "licenses": LICENSES,
     **{f"locales/{directory}": FILES for directory in DIRECTORIES},
 }

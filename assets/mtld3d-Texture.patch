@@ -174,7 +174,65 @@
                  Some(CommandType::SetVertexTexture) => {
 --- a/unix/unix/src/metal/presenter.rs
 +++ b/unix/unix/src/metal/presenter.rs
-@@ -1021,6 +1021,18 @@
+@@ -74,6 +74,11 @@
+ use crate::{LOG_TARGET, scheduling::ThreadClass};
+ 
+ pub mod clock;
++
++unsafe extern "C" {
++    fn vela_preview_requested() -> bool;
++    fn vela_preview_layer(layer: *const core::ffi::c_void) -> *mut CAMetalLayer;
++}
+ mod wake_timer;
+ 
+ /// Slots a snapshot can copy into, per queue.
+@@ -972,10 +977,13 @@
+         }
+         clock::settle(&state.clock, Some(att));
+     }
++    // SAFETY: this immutable process option returns a scalar.
++    let preview = unsafe { vela_preview_requested() };
+     // Nothing of an occluded window is displayed, nor of a visible one whose
+     // paced presents keep coming back undisplayed, so nothing enforces their
+     // present's minimum duration: the presenter holds the present to it.
+     if let Some(att) = attachment.as_deref()
++        && !preview
+         && let Some(duration) = own_clock_pace(att)
+         && !hold_until(state, att.unshown_release_at(ready_at, duration))
+     {
+@@ -983,7 +991,7 @@
+     }
+     // Read again after the hold: a window shown meanwhile takes this present.
+     if let Some(att) = attachment.as_ref().filter(|att| att.window_occluded())
+-        && !state.present_occluded
++        && !preview && !state.present_occluded
+     {
+         // Window fully occluded: the compositor is not recycling drawables,
+         // so `nextDrawable` would block its full timeout for nothing that
+@@ -1001,6 +1009,22 @@
+     let Some((layer, _)) = retain_and_size(layer, attachment.as_ref(), source_size) else {
+         drop_front(state, seq);
+         return true;
++    };
++    // An explicit lab preview has its own non-activating window. Its
++    // drawable remains visible when the guest window is behind others.
++    let layer = if preview {
++        // SAFETY: the borrowed owner remains live. Take the optional +1
++        // from the preview, or skip until AppKit has installed the panel.
++        let target = unsafe {
++            Retained::from_raw(vela_preview_layer(core::ptr::from_ref(&*layer).cast()))
++        };
++        let Some(target) = target else {
++            drop_front(state, seq);
++            return true;
++        };
++        target
++    } else {
++        layer
+     };
+     mtld3d_shared::crumb!("present:nextdraw", seq);
+     let mut drawable_wait_ns: u64 = 0;
+@@ -1021,6 +1045,18 @@
          return true;
      };
  
@@ -193,7 +251,7 @@
      let mut inner = state.lock();
      let Ok((source, cb)) = present_inputs(&inner, queue, seq) else {
          pop_and_drop(&mut inner, state);
-@@ -1029,6 +1041,8 @@
+@@ -1029,6 +1065,8 @@
      let paced = command::encode_present(
          &cb,
          &drawable,

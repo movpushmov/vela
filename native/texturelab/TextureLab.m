@@ -179,6 +179,9 @@ static int vltRead(NSString *file) {
     return n>0 ? value : -1;
 }
 
+static bool vltActive(void);
+#import "Preview.inc"
+
 static void vltReport(void) {
     unsigned active=0,ready=0,queued=0,frame=GET(vltFrames);
     NSMutableArray *slots=NSMutableArray.new,*replaced=NSMutableArray.new;
@@ -191,7 +194,7 @@ static void vltReport(void) {
     for (int i=0;i<16;i++) { [slots addObject:@(GET(vltSlots[i]))];[replaced addObject:@(GET(vltApplied[i]))]; }
     uint64_t picture=GET(vltPicture);
     NSArray *routes=@[@"failed",@"native",@"metalfx",@"settling",@"filter"];
-    NSDictionary *stats=@{@"version":@2,@"pid":@(getpid()),@"presentation":vfgReport(),
+    NSDictionary *stats=@{@"version":@2,@"pid":@(getpid()),@"presentation":vfgReport(),@"preview":@(GET(vltPreviewVisible)),
         @"width":@(picture&32767),@"height":@((picture>>15)&32767),
         @"outputWidth":@((picture>>30)&32767),@"outputHeight":@((picture>>45)&32767),
         @"route":routes[picture>>60],@"metalFXFrames":@(GET(vltMetalFXFrames)),

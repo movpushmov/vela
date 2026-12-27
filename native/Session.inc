@@ -95,6 +95,25 @@ static Str prepare(Dict p){
         for(int i=0;i<200&&!has(join(folder,@"system.reg"));i++)usleep(150000);
         if(!has(join(folder,@"system.reg")))return L(@"env.registry");
     }
+#ifdef VELA_TEXTURE_LAB
+    // Wine selects the desktop driver when the first process starts.
+    // Finish registration before even the Windows version setup can run.
+    if (env[@"VELA_TEXTURE_DIR"]) {
+        Str error=prepareTextureLayer(p);
+        if (error.length) return error;
+        if (env[@"VELA_TEXTURE_FOCUS"]) {
+            if (!prefixIdle(folder,8)) return L(@"frame.windowError");
+            Str choice=windowDriverPreference(folder);
+            if (!choice || !installWindowFiles(folder)) return L(@"frame.windowError");
+            if (!choice.length) {
+                NSTask *reg=process(exe,@[@"reg",@"add",@"HKCU\\Software\\Wine\\Drivers",
+                    @"/v",@"Graphics",@"/t",@"REG_SZ",@"/d",@"vela,mac",@"/f"],folder,env);
+                if (!waitForUpgradeTask(reg,30) || !prefixIdle(folder,15) ||
+                    ![windowDriverPreference(folder) isEqual:@"vela,mac"]) return L(@"frame.windowError");
+            }
+        }
+    }
+#endif
     if(p[@"windows"]||p[@"sharedFolders"]){
         Str name=string(p[@"exe"]).lastPathComponent,profile=string(p[@"profilePrefix"]);
         if(!safeToken(profile)||!profileComponent(name)||[p[@"client"]length]||
@@ -115,12 +134,6 @@ static Str prepare(Dict p){
                !mkdirp(src)||!sharedDir(src,dest))return L(@"env.sharedFolder");
         }
     }
-#ifdef VELA_TEXTURE_LAB
-    if (p[@"env"][@"VELA_TEXTURE_DIR"]) {
-        Str error=prepareTextureLayer(p);
-        if (error.length) return error;
-    }
-#endif
     if(p[@"steamSource"]){
         Str to=[p[@"args"]firstObject];Str source=p[@"steamSource"];
         if(!has(source)||!sharedDir(source.stringByDeletingLastPathComponent,to.stringByDeletingLastPathComponent))return L(@"env.steam");
@@ -165,6 +178,10 @@ static void finish(Run *s,Str problem,NSArray *files){
     emit(@{@"kind":@"ended",@"v":s.key,@"type":s.spec[@"kind"],@"message":problem?:@"",
         @"paths":files?:@[],@"browsed":string(s.chosenFolder[@"browsed"]),@"data":chartReading(s),
         @"exe":string(s.spec[@"exe"]),@"configuredDisplay":configured?@YES:@NO,@"storeEngine":storeEngine});
+#ifdef VELA_TEXTURE_LAB
+    if (previewRequested() && success && !hasTasks())
+        dispatch_async(dispatch_get_main_queue(),^{ if (!hasTasks()) [NSApp terminate:nil]; });
+#endif
 }
 static void drain(Run *s,NSPipe *pipe){
     [NSData.data writeToFile:s.log atomically:YES];
@@ -273,6 +290,11 @@ static void execute(Run *s){
 static Str launch(Dict spec){
     Str key=spec[@"id"];
     if(!safeToken(key)||![spec[@"args"]count])return L(@"launch.parameters");
+#ifdef VELA_TEXTURE_LAB
+    if (previewRequested() && (![spec[@"env"][@"VELA_TEXTURE_FOCUS"] isEqual:@"preview"] ||
+        !spec[@"env"][@"VELA_TEXTURE_DIR"] || [spec[@"companions"] count] || [spec[@"extras"] length]))
+        return L(@"frame.windowError");
+#endif
     if(!jobs)jobs=[NSMutableDictionary dictionary];if(jobs[key])return L(@"launch.pending");
     if(![spec[@"wine"]isEqual:join(res(),@"wine/bin/wine")]||![string(spec[@"prefix"])isAbsolutePath]||
        ![spec[@"prefix"] isEqual:spec[@"env"][@"WINEPREFIX"]])return L(@"launch.parameters");

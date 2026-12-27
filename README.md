@@ -105,6 +105,10 @@ the option stays in the sidebar.
   after a delay, or only in a named launch mode. Companions share the program’s Wine environment.
 - Check FPS and frame times in the overlay, then review saved reports outside the game.
 
+The optional [Vela MetalFX lab](docs/TextureLab.md) runs in a separate library.
+It includes a prototype for upgrading textures, interpolating frames and
+testing a game while another Mac app has focus.
+
 ## Configuration
 
 The gear beside the Vela logo opens **Settings**. **System Default** uses the first

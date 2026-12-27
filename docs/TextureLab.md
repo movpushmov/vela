@@ -84,6 +84,52 @@ when the Lab is in a protected location or after replacing a local build.
 The comparison images and timing data are local test outputs and are
 excluded from source packages.
 
+### Frame generation
+
+Open **Graphics** on an eligible card, select **Metal ×2** and restart the game.
+The default is off. On a 120–240 Hz SDR output with a three-drawable Metal
+layer, the renderer estimates motion between two finished game frames.
+It inserts at most one intermediate image per pair, after spatial scaling.
+This is a color-only Metal implementation. It needs neither the Apple image
+model nor a game integration. Text, disocclusions and fast camera motion can
+produce artifacts. A cut can intentionally repeat the preceding image.
+The renderer resets temporal history after a resize or a pause of 50 ms.
+
+The Lab separately counts game and intermediate presentations using nonzero
+Metal presentation timestamps. A 144 Hz display needs about 72 game frames per
+second to show 144 images with this mode. Input and simulation still run at
+the game's cadence. Rendering ahead can increase input lag. Keep generation
+off for input-sensitive play. A lower explicit limit or an incompatible display
+leaves the ordinary presentation path in place.
+
+### Switching applications
+
+An optional window driver adds **In the background → Keep running** to the
+same card. This takes effect at launch. Use ⌘Tab and ⌘⇧Tab to switch apps.
+Leaving the game releases mouse confinement and the keys held in Wine.
+The game can continue while inactive, including timers and incoming damage.
+A fully covered window can still stop presenting. Use the separate preview
+for measurements. Turning this option off restores ordinary focus behavior.
+
+The first opt-in uses two matching copies of the Windows driver under the name
+winevela.drv in the private Lab prefix. Wine selects the driver through its
+Graphics preference with the built-in Mac driver as fallback. Vela refuses a
+busy prefix or an existing custom choice. The change is scoped to this prefix.
+No system key bindings, global input filters or macOS display settings change.
+
+For an unattended test in an isolated copy, select an eligible game with no
+companion programs or extra arguments, quit that copy of the Lab, then run
+
+~~~sh
+open -g -n "build/lab/Vela Background.app" --args --preview-lab
+~~~
+
+The small preview uses its own Metal drawable at the requested output resolution.
+It shows the game's frames without recording the screen, typing, loading a save
+or taking over the pointer. Its close button asks Wine to quit normally.
+Use a separate test fixture to navigate game menus. Preview timings include the
+window compositor and may differ from a focused fullscreen run.
+
 ### Build
 
 Use a working [native Vela build](../README.md#building), Teyra on PATH, a recent
@@ -111,6 +157,24 @@ bundles the two matching upstream Windows modules. It signs the altered
 The embedded Wine app retains its original signature. See [credits](../THIRD_PARTY.md).
 This experiment registers no document types or services and does not run the updater.
 There is no release or signing workflow for this variant.
+
+For the optional background mode, install the MinGW-w64 IDL compiler
+(x86_64-w64-mingw32-widl) and build a separate variant from the exact source.
+The changed Unix window library is licensed under LGPL-2.1-or-later. The
+[patch](../assets/winemac-background.patch) and build script reproduce it.
+Keep the source and notices with any redistributed build.
+
+~~~sh
+git clone --filter=blob:none --no-checkout https://github.com/athei/wine.git build/lab/wine
+git -C build/lab/wine sparse-checkout set --no-cone /include/ /dlls/winemac.drv/ /COPYING.LIB /LICENSE
+git -C build/lab/wine checkout --detach ba2c1c0c41e0c9d615c69dd25456b592c42849b7
+tools/window-driver.sh build/lab/wine build/Vela.app build/lab/window
+tools/texture-lab.sh build/Vela.app build/lab/driver/mtld3d.so \
+  build/lab/mtld3d.tar.xz "build/lab/Vela Background.app" build/lab/window/winemac.so
+~~~
+
+Use the chosen variant in the commands below. Both variants share Test Data if
+placed in the same folder. Keep one copy open at a time.
 
 ### Try AI textures
 
@@ -171,8 +235,13 @@ lab="build/lab/Vela MetalFX.app"
 python3 -B tests/texture_profiles.py "$lab"
 xcrun clang -O2 -Wall -Wextra -Werror -fobjc-arc -fblocks -mmacosx-version-min=27.0 \
   -framework Foundation -framework Metal -framework CoreMedia -framework CoreVideo \
-  -framework VideoToolbox tests/texture_lab.m -o build/lab/test-textures
+  -framework VideoToolbox -framework AppKit -framework QuartzCore -framework MetalFX \
+  tests/texture_lab.m -o build/lab/test-textures
 build/lab/test-textures
+xcrun clang -O3 -Wall -Wextra -Werror -fobjc-arc -fblocks -mmacosx-version-min=27.0 \
+  -framework Foundation -framework Metal -framework QuartzCore \
+  tests/interpolation.m -o build/lab/test-interpolation
+build/lab/test-interpolation
 ~~~
 
 On a machine with the model ready, run the additional checks in a new local directory.

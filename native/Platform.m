@@ -13,6 +13,12 @@
 typedef NSString *Str;
 typedef NSDictionary *Dict;
 static NSFileManager *FM(void){return [NSFileManager defaultManager];}
+#ifdef VELA_TEXTURE_LAB
+static BOOL previewRequested(void) {
+    NSArray *args=NSProcessInfo.processInfo.arguments;
+    return args.count==2 && [args.lastObject isEqual:@"--preview-lab"];
+}
+#endif
 static Str home(void){
 #ifdef VELA_TEXTURE_LAB
     return [NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"Test Data"];
@@ -237,6 +243,9 @@ static BOOL viewTests(void){return [NSProcessInfo.processInfo.arguments contains
 -(BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)a{return !hasTasks();}
 -(NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)a{
     if(!hasTasks())return NSTerminateNow;
+#ifdef VELA_TEXTURE_LAB
+    if(previewRequested())return NSTerminateCancel;
+#endif
     NSAlert *s=[NSAlert new];s.messageText=L(@"quit.busy");s.informativeText=L(@"quit.message");
     [s addButtonWithTitle:L(@"quit.background")];[s addButtonWithTitle:L(@"common.cancel")];if([s runModal]==NSAlertFirstButtonReturn)[window orderOut:nil];return NSTerminateCancel;
 }
@@ -286,7 +295,11 @@ static BOOL viewTests(void){return [NSProcessInfo.processInfo.arguments contains
     window=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,1140,760) styleMask:NSWindowStyleMaskFullSizeContentView|NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
     window.title=@"Vela";window.titleVisibility=NSWindowTitleHidden;window.titlebarAppearsTransparent=YES;
     window.titlebarSeparatorStyle=NSTitlebarSeparatorStyleNone;window.backgroundColor=[NSColor colorWithSRGBRed:17./255 green:18./255 blue:21./255 alpha:1];
-    window.releasedWhenClosed=NO;window.minSize=NSMakeSize(995,705);window.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];page=web(NO);window.contentView=page;[window center];[window setFrameAutosaveName:@"VelaLibraryWindowFull"];[window makeKeyAndOrderFront:nil];[NSApp activate];
+    window.releasedWhenClosed=NO;window.minSize=NSMakeSize(995,705);window.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];page=web(NO);window.contentView=page;[window center];[window setFrameAutosaveName:@"VelaLibraryWindowFull"];
+#ifdef VELA_TEXTURE_LAB
+    if (previewRequested()) { [window orderBack:nil]; return; }
+#endif
+    [window makeKeyAndOrderFront:nil];[NSApp activate];
 }
 @end
 int VelaLoop(int(*callback)(const char*)){
@@ -390,6 +403,8 @@ static Str runOp(Str op,Str a,Str b){
     OP("recommendations")return encode(recommendations());
 #ifdef VELA_TEXTURE_LAB
     OP("textureLab")return @"1";
+    OP("windowLayer")return windowLayerAvailable()?@"1":@"0";
+    OP("labPreview")return previewRequested()?@"1":@"0";
     OP("spatialAvailable")return spatialAvailable()?@"1":@"0";
     OP("textureReady")return textureReady()?@"1":@"0";
     OP("textureMode")return textureMode(a)?@"1":@"0";

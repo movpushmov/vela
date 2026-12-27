@@ -4,6 +4,46 @@
 #import <VideoToolbox/VideoToolbox.h>
 #import <Metal/Metal.h>
 #import <MetalFX/MetalFX.h>
+static BOOL windowLayerAvailable(void) {
+    // macOS canonicalizes the /private alias in temporary bundle paths.
+    // Compare within the resolved resource directory, still rejecting
+    // symlinks below it, including links in an architecture directory.
+    Str layer=join(res().stringByResolvingSymlinksInPath,@"TextureLayer");
+    for (Str name in @[@"aarch64-unix/winevela.so",@"aarch64-windows/winevela.drv",@"i386-windows/winevela.drv"]) {
+        Str path=join(layer,name);
+        if (![path isEqual:path.stringByResolvingSymlinksInPath] ||
+            ![[FM() attributesOfItemAtPath:path error:nil].fileType isEqual:NSFileTypeRegular]) return NO;
+    }
+    return YES;
+}
+// The window driver uses an alternate Wine driver name. Only arrange it
+// inside the validated, isolated Lab prefix. Never replace a user's choice.
+static Str windowDriverPreference(Str prefix) {
+    Str path=join(prefix,@"user.reg");
+    if (![path isEqual:path.stringByResolvingSymlinksInPath]) return nil;
+    Str text=utf(limited(path,16*1024*1024));
+    if (![text hasPrefix:@"WINE REGISTRY Version 2"]) return nil;
+    BOOL section=NO;
+    for (Str line in [text componentsSeparatedByString:@"\n"]) {
+        if ([line hasPrefix:@"["]) section=[line.lowercaseString hasPrefix:@"[software\\\\wine\\\\drivers]"];
+        if (section && [line.lowercaseString hasPrefix:@"\"graphics\"="])
+            return [line hasSuffix:@"=\"vela,mac\""]?@"vela,mac":nil;
+    }
+    return @"";
+}
+static BOOL installWindowFiles(Str prefix) {
+    Dict files=@{@"system32":@[@"aarch64-windows",@"e8b5e84762e360467397b9789cc4bebaad41fd5115e8591738492507432d74a8"],
+                 @"syswow64":@[@"i386-windows",@"ed6abb7f0a52b498c97e248c799334e4f566b9eca1db8a8ea53a7631e18aed76"]};
+    for (Str sys in files) {
+        Str source=join(join(join(res(),@"TextureLayer"),files[sys][0]),@"winevela.drv");
+        Str dest=join(join(join(prefix,@"drive_c/windows"),sys),@"winevela.drv");
+        NSData *file=limited(source,1048576);
+        if (![dest isEqual:dest.stringByResolvingSymlinksInPath] || ![sha(file) isEqual:files[sys][1]]) return NO;
+        if (!has(dest) && ![file writeToFile:dest options:NSDataWritingWithoutOverwriting error:nil]) return NO;
+        if (![limited(dest,1048576) isEqual:file]) return NO;
+    }
+    return YES;
+}
 static BOOL spatialAvailable(void) {
     static dispatch_once_t once;
     static BOOL supported;
@@ -59,6 +99,9 @@ static Str prepareTextureLayer(Dict plan) {
         ![plan[@"env"][@"VELA_TEXTURE_DIR"] isEqual:folder] ||
         ![plan[@"env"][@"WINEDLLPATH"] isEqual:join(res(),@"TextureLayer")] ||
         [res() containsString:@":"] || !mkdirp(folder)) return L(@"texture.environment");
+    Str focus=plan[@"env"][@"VELA_TEXTURE_FOCUS"];
+    if (focus && (!windowLayerAvailable() || ![plan[@"env"][@"VELA_TEXTURE_GAME"] isEqual:name] ||
+                  ![focus isEqual:previewRequested()?@"preview":@"keep"])) return L(@"frame.windowError");
     for (Str file in [FM() contentsOfDirectoryAtPath:exe.stringByDeletingLastPathComponent error:nil])
         if ([file.lowercaseString isEqual:@"d3d9.dll"]) return L(@"texture.custom");
     Str target=join(prefix,@"drive_c/windows/syswow64/d3d9.dll");

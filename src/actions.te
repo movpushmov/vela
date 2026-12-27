@@ -82,6 +82,7 @@ fn saveOptions(g:&Json,data:&Json,reset:bool):bool{
         set(d,"extras","");put(d,"height",integer(0));put(d,"cap",integer(0));put(d,"fpsLimit",integer(0));
         enabled(d,"fullscreen",false);enabled(d,"measure",gaming(g));enabled(d,"nativePanels",true);enabled(d,"dxvkFenceFix",true);
         enabled(d,"nativeHud",false);put(d,"cpuLimit",integer(-1));
+        if textureLab() && d.has("keepRunning"){enabled(d,"keepRunning",false);}
         if textureLab() && d.has("frameGeneration"){enabled(d,"frameGeneration",false);}
         if textureLab() && d.has("renderScale"){put(d,"renderScale",integer(100));}
     }else{
@@ -172,7 +173,7 @@ fn handle(e:&Json){
         refreshExternal();paint();os("extra","timer");
         if autoSync(){syncRequest();}
         const argv=entries(decode(os("args")));
-        if textureLab() && argv.length==2 && value(argv[1])=="--play-lab"{
+        if textureLab() && argv.length==2 && (value(argv[1])=="--play-lab" || os("labPreview")=="1"){
             let labGame=getGame(current());
             if labEligible(labGame) && labGame.items("companions").length==0 && str(labGame,"extras")==""{play(labGame);}
             return;
@@ -245,9 +246,12 @@ fn handle(e:&Json){
     if id==""{return;}
     if startsWith(k,"companion"){companionAction(g,k,v,d);return;}
     if k=="labDetails" && (recommendation(g).has("confidence") || frameCandidate(g,b)){show(labDetails(g));return;}
-    if (k=="frameSelect" || k=="generationSelect") && frameCandidate(g,b){
+    if (k=="frameSelect" || k=="generationSelect" || k=="backgroundSelect") && frameCandidate(g,b){
         let next=clone(g);
-        if k=="generationSelect"{
+        if k=="backgroundSelect"{
+            if !labEligible(g) || os("windowLayer")!="1" || (v!="0" && v!="1"){return;}
+            enabled(next,"keepRunning",v=="1");
+        }else if k=="generationSelect"{
             if !labEligible(g) || (v!="0" && v!="1"){return;}
             enabled(next,"frameGeneration",v=="1");
         }else{

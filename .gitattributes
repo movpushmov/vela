@@ -8,3 +8,4 @@ licenses/* -text -whitespace
 assets/DXVK-*.txt -text -whitespace
 assets/DXVK-Fence.patch -text -whitespace
 assets/mtld3d-Texture.patch -text -whitespace
+assets/winemac-background.patch -text -whitespace

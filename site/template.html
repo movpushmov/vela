@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="$lang">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>$t_title</title>
+  <meta name="description" content="$t_meta">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#060608">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <link rel="canonical" href="$canonical">
+  <link rel="alternate" hreflang="ru" href="$home">
+  <link rel="alternate" hreflang="en" href="${home}en/">
+  <link rel="alternate" hreflang="x-default" href="$home">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Vela">
+  <meta property="og:locale" content="$t_locale">
+  <meta property="og:title" content="$t_title">
+  <meta property="og:description" content="$t_meta">
+  <meta property="og:url" content="$canonical">
+  <meta property="og:image" content="$preview">
+  <meta property="og:image:alt" content="$t_preview">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="$icon" type="image/png">
+  <link rel="preload" as="font" type="font/woff2" href="$latin" crossorigin>
+  <link rel="preload" as="image" href="$orbital" fetchpriority="high">
+  <link rel="stylesheet" href="$css">
+  <script defer src="$script"></script>
+</head>
+<body id="top">
+  $symbols
+  <a class="skip" href="#main">$t_skip</a>
+  <header>
+    <div class="dock">
+      <a class="wordmark" href="#top">@brand@Vela</a>
+      <nav aria-label="$t_sections" id="menu">
+        <a href="#library">$t_library</a>
+        <a href="#overlay">$t_overlay</a>
+        <a href="#lab">MetalFX</a>
+        <a href="#faq">$t_faq</a>
+      </nav>
+      <div class="languages" aria-label="$t_languages" role="group">
+        <a href="$root" hreflang="ru" lang="ru" aria-label="RU — Русский">RU</a>
+        <a href="${root}en/" hreflang="en" lang="en" aria-label="EN — English">EN</a>
+      </div>
+      <a class="dock-cta" data-download href="$archive">$t_download @down@</a>
+      <button class="menu-button" type="button" aria-label="$t_menu" aria-controls="menu" aria-expanded="false">@menu@@close@</button>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero" aria-labelledby="headline">
+      <div class="sky" aria-hidden="true">
+        <div class="horizon"></div>
+        <canvas id="stars"></canvas>
+        <div class="meteor"></div>
+        <div class="meteor small"></div>
+      </div>
+      <div class="intro">
+        <h1 id="headline">$t_heading <span>$t_mac</span></h1>
+        <p>$t_lead <br>$t_lead_next</p>
+        <div class="actions">
+          <a class="button primary" data-download href="$archive">@apple@$t_get</a>
+          <a class="button secondary" href="$repo">@github@GitHub @up-right@</a>
+        </div>
+        <div class="requires">
+          <a data-release href="$release">v<span data-version>$version</span></a>
+          <i></i>macOS 27+<i></i>Apple silicon<i></i>$t_free
+        </div>
+      </div>
+    </section>
+    <section id="library" class="library content" aria-label="$t_demo">
+      <div class="window" data-game="orbital" inert>
+        <aside aria-label="$t_library">
+          <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+          <div class="app-header">
+            <span class="wordmark">@brand@Vela</span>
+            <button class="tool" data-help aria-label="$t_install" title="$t_install">@box@</button>
+          </div>
+          <label class="search">@search@<input type="search" autocomplete="off" placeholder="$t_search" aria-label="$t_search"></label>
+          <div class="stores" role="group" aria-label="$t_store">
+            <button data-source="all" aria-pressed="true">$t_all</button>
+            <button data-source="steam" aria-pressed="false">Steam</button>
+            <button data-source="epic" aria-pressed="false">Epic</button>
+            <button data-source="local" aria-pressed="false">.exe</button>
+          </div>
+          <div class="list-title">$t_library <span id="count">3</span>
+            <button aria-pressed="false" id="favorites" class="tool" aria-label="$t_favorites" title="$t_favorites">@star@</button>
+          </div>
+          <div class="games" role="group" aria-label="$t_games">
+            <button data-id="orbital" data-store="steam" aria-pressed="true">
+              <img src="$orbital" alt="" width="44" height="44">
+              <span>Orbital Dawn<small>Steam</small></span>
+            </button>
+            <button data-id="slipstream" data-store="epic" aria-pressed="false">
+              <img src="$slipstream" alt="" width="44" height="44" fetchpriority="low">
+              <span>Slipstream Bay<small>Epic Games</small></span>
+            </button>
+            <button data-id="compass" data-store="local" aria-pressed="false">
+              <img src="$compass" alt="" width="44" height="44" fetchpriority="low">
+              <span>The Violet Compass<small>$t_local</small></span>
+            </button>
+            <div class="empty" hidden><p>$t_none</p><button id="reset-search">$t_reset</button></div>
+          </div>
+          <button data-help class="add">@plus@$t_add</button>
+        </aside>
+        <div class="stage">
+          <img class="art" id="cover" src="$orbital" width="1672" height="941" alt="" fetchpriority="high">
+          <div class="toolbar">
+            <span class="store-tag">@steam@@epic@@folder@<span>Steam</span></span>
+            <span class="ready">$t_ready</span>
+            <button class="round" id="star" aria-pressed="false" title="$t_favorite" aria-label="$t_favorite">@star@</button>
+            <button class="round" data-panel="settings" aria-label="$t_settings" aria-controls="settings" aria-expanded="false" title="$t_settings">@sliders@</button>
+          </div>
+          <div class="app-actions">
+            <h2 id="game" aria-live="polite">Orbital Dawn</h2>
+            <div>
+              <button class="play" id="play" aria-label="$t_try">@play@$t_play</button>
+              <a class="app-link" href="#overlay">@graph@<span>$t_graph</span></a>
+              <button class="app-link" data-panel="hud" aria-expanded="false" aria-controls="hud">@overlay@<span>$t_overlay</span></button>
+            </div>
+          </div>
+          <div class="demo-run" hidden>
+            <span>$t_mode</span>
+            <button id="stop">@close@ $t_back</button>
+          </div>
+          <div id="hud" class="panel" hidden>
+            <div class="panel-head">@overlay@$t_example<button class="tool" aria-label="$t_close">@close@</button></div>
+            <div class="fps"><b>108</b> FPS</div>
+            <svg class="trace" viewBox="0 0 200 43" aria-hidden="true">
+              <path d="m0 30 7 -8 5 11 7 -13 8 4 7 -11 9 8 3 7 6 -5 5 6 9 -20 8 8 8 -1 5 5 6 -11 8 3 6 6 7 -8 5 9 4 -3 3 5 6 -12 6 4 6 -5 7 20 6 8 5 -14 5 -1 7 -13 9 7 4 -5 6 9 7 -6"/>
+            </svg>
+            <a class="line-link" href="#overlay">$t_go_report @down@</a>
+          </div>
+          <div id="settings" class="panel" hidden>
+            <div class="panel-head">@sliders@$t_settings<button class="tool" aria-label="$t_close">@close@</button></div>
+            <label for="cap">$t_limit</label>
+            <select id="cap">
+              <option value="0">$t_uncapped</option>
+              <option value="60">60 FPS</option>
+              <option value="90">90 FPS</option>
+              <option value="120">120 FPS</option>
+            </select>
+            <p>$t_per_game</p>
+          </div>
+          <div class="no-games" hidden>$t_none</div>
+        </div>
+      </div>
+      <p class="caption">@touch@ <span>$t_hint</span><span hidden>$t_hint_playing</span></p>
+      <noscript><p>$t_nojs</p></noscript>
+    </section>
+
+    <section class="features content" aria-labelledby="features-title">
+      <h2 id="features-title">$t_features<br><span>$t_features_next</span></h2>
+      <div class="columns">
+        <article>@layers@<h3>$t_shelf</h3><p>$t_shelf_text</p></article>
+        <article>@box@<h3>$t_install_game</h3><p>$t_install_text</p></article>
+        <article>@sliders@<h3>$t_profiles</h3><p>$t_profiles_text</p></article>
+      </div>
+    </section>
+    <section id="overlay" class="report content">
+      <div class="story">
+        <span class="eyebrow">@overlay@ $t_overlay</span>
+        <h2>$t_pause<br><span>$t_pause_next</span></h2>
+        <p>$t_freeze</p>
+        <div class="key-row" inert role="group" aria-label="$t_shortcuts">
+          <button aria-pressed="true" data-view="report"><kbd>⌃</kbd><kbd>⇧</kbd><kbd>3</kbd> $t_minute</button>
+          <button aria-pressed="false" data-view="counter"><kbd>⌃</kbd><kbd>⇧</kbd><kbd>1</kbd> $t_counter</button>
+        </div>
+      </div>
+      <div class="screen">
+        <img src="$slipstream" alt="" loading="lazy" width="1672" height="941">
+        <div class="trace-card" inert>
+          <div class="report-title">@graph@ $t_chart <span>$t_demo_tag</span></div>
+          <div class="metric"><output id="duration" for="scrub">48</output> $t_ms <span id="second">00:43</span></div>
+          <div class="plot">
+            <svg viewBox="0 0 600 160" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+                  <stop stop-color="#6affca" stop-opacity=".48"/><stop offset="1" stop-color="#6affca" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
+              <path class="grid" d="M0 35H600M0 85H600M0 135H600"/>
+              <path class="area"/><path class="line"/><path class="cursor"/>
+            </svg>
+            <span class="point"></span>
+            <input id="scrub" type="range" min="0" max="59" value="43" aria-label="$t_scrub">
+          </div>
+          <div class="axis"><span>00:00</span><button id="peak">$t_peak</button><span>01:00</span></div>
+        </div>
+        <div id="counter" hidden><strong>108</strong> FPS<span>$t_demo_tag</span></div>
+      </div>
+    </section>
+
+    <section id="lab" class="lab content">
+      <div class="lab-top">
+        <div>
+          <span class="eyebrow">@layers@ Vela MetalFX · $t_experiment</span>
+          <h2>$t_lab_heading<br><span>$t_lab_next</span></h2>
+        </div>
+        <p>$t_lab_text <a href="$repo/blob/master/docs/TextureLab.md" class="line-link">$t_lab_link @up-right@</a></p>
+      </div>
+      <div class="lab-board">
+        <div class="stack" aria-hidden="true">
+          <div></div><div></div><div></div>
+        </div>
+        <div class="sim">
+          <h3>$t_budget</h3>
+          <div class="equation" aria-live="polite" aria-atomic="true">
+            <div><output for="speed" id="real">108</output> $t_base</div>
+            <b>+</b>
+            <div><output for="speed" id="extra">36</output> $t_extra</div>
+            <b>=</b>
+            <div><output for="speed" id="total">144</output> $t_total</div>
+          </div>
+          <input type="range" inert min="48" max="144" value="108" id="speed" aria-label="$t_speed">
+          <div class="axis"><span>48 FPS</span><span>144 FPS</span></div>
+          <p>$t_estimate</p>
+        </div>
+      </div>
+    </section>
+    <section id="faq" class="questions content">
+      <div><h2>$t_faq</h2>
+        <a href="$guide" class="line-link">$t_guide @up-right@</a>
+      </div>
+      <div>
+        <details><summary>$t_which @plus@</summary><p>$t_which_text</p></details>
+        <details id="install"><summary>$t_install @plus@</summary><p>$t_install_app <a href="$repo/releases/latest" class="text-link">$t_releases</a></p></details>
+        <details><summary>$t_wine @plus@</summary><p>$t_wine_text</p></details>
+        <details><summary>$t_compatible @plus@</summary><p>$t_compatible_text <a class="text-link" href="$repo/issues">$t_issue</a></p></details>
+        <details><summary>$t_local_data @plus@</summary><p>$t_data_text</p></details>
+        <details><summary>$t_free_question @plus@</summary><p>$t_license <a href="$repo/blob/master/THIRD_PARTY.md" class="text-link">$t_credits</a></p></details>
+      </div>
+    </section>
+    <section class="closing">
+      @brand@
+      <h2>$t_finish</h2>
+      <div class="actions">
+        <a class="button primary" href="$archive" data-download>@apple@$t_get</a>
+        <a href="$repo" class="button secondary">@github@GitHub @up-right@</a>
+      </div>
+      <p>Vela <span data-version>$version</span> · macOS 27+ · Apple silicon</p>
+    </section>
+  </main>
+  <footer class="content">
+    <span>Vela <span aria-hidden="true">/</span> <a href="https://github.com/movpushmov">movpushmov</a></span>
+    <a href="$repo/blob/master/LICENSE">MIT</a>
+    <a href="$repo/issues">$t_issue</a>
+    <a href="$repo/releases">$t_releases</a>
+    <a href="#top">$t_top @down@</a>
+  </footer>
+  <dialog id="help" aria-labelledby="help-title">
+    <div class="help-head">@brand@ Vela <button class="round" aria-label="$t_close" autofocus>@close@</button></div>
+    <h2 id="help-title">$t_first</h2>
+    <p class="download-note" hidden>$t_requested <a class="text-link" data-retry href="$archive">$t_retry</a></p>
+    <ol>
+      <li>$t_step_one</li><li>$t_step_two</li><li>$t_step_three</li>
+    </ol>
+    <p>$t_signed</p>
+    <a href="$guide" class="line-link">$t_guide @up-right@</a>
+  </dialog>
+</body>
+</html>

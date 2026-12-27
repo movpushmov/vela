@@ -3,9 +3,11 @@ import contextlib
 import io
 from pathlib import Path
 import re
+import runpy
 import sys
 import tempfile
 from unittest.mock import patch
+from urllib.parse import urljoin, urlsplit
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -39,6 +41,40 @@ def check_readmes(sources):
                 headers = re.findall(r"^#+ (.+)$", sources[path].decode(), re.MULTILINE)
                 assert anchor in {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-")
                                   for h in headers}, (name, url)
+
+
+def check_site(tree):
+    """The exported source ZIP must build both pages offline without Vela.app."""
+    build = runpy.run_path(str(tree / "site" / "build.py"))
+    files = build["render"]()
+    assert files == build["render"]()
+    assert set(files) == {"index.html", "en/index.html", "assets/OFL.txt", "assets/icon.png",
+                          "assets/main.js", "assets/screen.css",
+                          *(name.replace("site/art/", "assets/").replace("site/fonts/", "assets/")
+                            for name in source.SITE_ASSETS)}
+    for lang, name in (("ru", "index.html"), ("en", "en/index.html")):
+        page = files[name].decode()
+        assert f'<html lang="{lang}">' in page
+        assert page.count("data-download") == 3
+        version = build["VERSION"]
+        archive = f'https://github.com/movpushmov/vela/releases/download/v{version}/Vela-{version}-macOS-arm64.zip'
+        assert page.count(f'href="{archive}"') == 4
+        assert page.count("<h1 ") == 1
+        ids = re.findall(r'\sid="([^"]+)"', page)
+        assert len(set(ids)) == len(ids)
+        for anchor in re.findall(r'(?:href="#|for="|aria-controls="|aria-labelledby=")([^"]+)"', page):
+            assert anchor in ids, (lang, anchor)
+        for url in re.findall(r'(?:href|src)="([^"]+)"', page):
+            if url.startswith("https://"):
+                assert urlsplit(url).hostname in ("github.com", "movpushmov.dev")
+            else:
+                path = urlsplit(urljoin("/vela/" + name, url)).path
+                assert path.startswith("/vela/")
+                if path.endswith("/"):
+                    path += "index.html"
+                assert path.removeprefix("/vela/") in files, (lang, path)
+    for url in re.findall(r'url\("([^"]+)"\)', files["assets/screen.css"].decode()):
+        assert "assets/" + urlsplit(url).path in files
 
 
 def main():
@@ -85,6 +121,7 @@ def main():
                     assert item.filename.split("/", 1)[1] in source.PUBLIC_IMAGES
             archive.extractall(tmp)
         tree = tmp / "Vela"
+        check_site(tree)
         with patch.object(source, "BASE", tree):
             assert source.read_sources(True) == sources
             image = tree / "docs/library.en.png"
@@ -108,7 +145,7 @@ def main():
             readme.unlink()
             readme.write_text("ghp_" + "A" * 36)
             reject(source.read_sources)
-    print(f"Verified {len(sources)} sources, README links, ZIP reproducibility, permissions and privacy checks")
+    print(f"Verified {len(sources)} sources, README links, bilingual website, ZIP reproducibility, permissions and privacy checks")
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@
 </p>
 
 <p align="center">
+  <a href="https://movpushmov.dev/vela/"><b>Сайт</b></a> ·
   <a href="#первый-запуск"><b>Первый запуск</b></a> ·
   <a href="#сборка"><b>Сборка</b></a> ·
   <a href="docs/Guide.ru.md">Руководство</a> ·
@@ -207,6 +208,7 @@ build/Vela.app/Contents/MacOS/Vela --self-test
 
 | Путь | Содержимое |
 | --- | --- |
+| [`site/`](site) | Сайт, интерактивное демо и сборка страниц на русском и английском |
 | [`src/`](src) | Код на Teyra, библиотека, логика запуска и интерфейс |
 | [`native/`](native) | Интеграция с macOS, сеансы Wine, замеры и вспомогательные программы Windows |
 | [`assets/`](assets) | Интерфейс WebKit, автономный отчёт и патч DXVK |

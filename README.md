@@ -17,6 +17,7 @@
 </p>
 
 <p align="center">
+  <a href="https://movpushmov.dev/vela/en/"><b>Website</b></a> ·
   <a href="#getting-started"><b>Get started</b></a> ·
   <a href="#building"><b>Build from source</b></a> ·
   <a href="#hotkeys">Hotkeys</a> ·
@@ -202,6 +203,7 @@ Some tests open windows. See [Contributing](CONTRIBUTING.md) for additional chec
 
 | Path | Purpose |
 | --- | --- |
+| [`site/`](site) | Bilingual website, interactive demos and static site builder |
 | [`src/`](src) | Teyra application, library, launch plans and interface |
 | [`native/`](native) | macOS bridge, Wine sessions, measurements and Windows helpers |
 | [`assets/`](assets) | WebKit views, offline report and DXVK patch |

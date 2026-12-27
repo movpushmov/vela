@@ -35,6 +35,7 @@ SITE_ASSETS = {
 GROUPS = {
     "": ".gitattributes .gitignore README.md README.ru.md CONTRIBUTING.md Info.plist build.sh".split() + list(NOTICES),
     ".github/workflows": ["release.yml"],
+    "site": "README.md build.py template.html screen.css main.js symbols.svg en.json ru.json".split(),
     "site/art": ["orbital.webp", "slipstream.webp", "compass.webp"],
     "site/fonts": ["manrope-latin.woff2", "manrope-cyrillic.woff2", "OFL.txt"],
     "docs": ["Guide.ru.md", "TextureLab.md", *(Path(name).name for name in PUBLIC_IMAGES)],

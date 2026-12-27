@@ -95,8 +95,13 @@ kernel void vfgMotion(texture2d<half> a [[texture(0)]],
     }
     float2 camera = float2(seeds.read(tile / (256u / max(8u,4u<<mip))).xy);
     float global = all(camera == 0.0f) ? zero : cost(a,b,grid,camera);
-    if (global < 0.001f) {
-        field.write(half4(half2(camera),half(global),half(zero)),tile);
+    // Local costs are nonnegative. Below the camera preference the
+    // local search cannot win. Preserve the final still-pixel veto.
+    constexpr float preference = 0.004f;
+    if (global < preference) {
+        bool still = global >= 0.001f && (zero + 0.001f < global || zero == 0);
+        field.write(still ? half4(0,0,half(zero),half(zero)) :
+                            half4(half2(camera),half(global),half(zero)),tile);
         return;
     }
     float2 seed = 0;
@@ -125,7 +130,7 @@ kernel void vfgMotion(texture2d<half> a [[texture(0)]],
             }
         }
     }
-    if (global < score + 0.004f) {
+    if (global < score + preference) {
         best = camera;
         score = global;
         match = global;

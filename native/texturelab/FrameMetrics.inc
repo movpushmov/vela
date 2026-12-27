@@ -5,15 +5,16 @@
 
 enum { VFGOff, VFGDisplay, VFGFormat, VFGPriming, VFGActive, VFGUnavailable, VFGTimeout, VFGPaused };
 static _Atomic unsigned vfgStatus, vfgRate, vfgErrors, vfgTimeouts;
-// Odd generations show only the original frames, with no interpolation work.
-// The monotonic generation also invalidates history on a quick off/on pair.
+// The two low bits select the schedule. The full monotonic value invalidates
+// history, even when a quick succession of changes returns to the same mode.
+enum { VFGDoubleMode=0, VFGOriginalMode=1, VFGAdaptiveMode=2, VFGModeMask=3 };
 static _Atomic uint64_t vfgGeneration;
 enum { VFGHistory=512, VFGBins=257 };
 typedef struct {
     double settleUntil, lastArrival;
     uint64_t recent, visibilityChanges;
     bool occluded;
-    double first, last, latencyMS[2], lastShown[VFGHistory];
+    double first, last, gameAgeMS, latencyMS[2], lastShown[VFGHistory];
     uint64_t submitted[2], shown[2], dropped[2], duplicate, unordered, ticks[VFGBins], late, missed;
     double queueMS, drawableMS, secondMS, gpuWaitMS, gpuRunMS;
     uint64_t gpuSamples;
@@ -22,10 +23,13 @@ typedef struct {
 static os_unfair_lock vfgStatsLock=OS_UNFAIR_LOCK_INIT;
 static VFGCounters vfgCounters;
 
-static void vfgCompare(bool paused) {
-    if ((GET(vfgGeneration)&1)==paused) return;
+static void vfgSelect(unsigned mode) {
+    if (mode>VFGAdaptiveMode || (GET(vfgGeneration)&VFGModeMask)==mode) return;
     os_unfair_lock_lock(&vfgStatsLock);
-    INC(vfgGeneration);
+    uint64_t current=GET(vfgGeneration);
+    if ((current&VFGModeMask)==mode) {os_unfair_lock_unlock(&vfgStatsLock);return;}
+    uint64_t next=(current&~(uint64_t)VFGModeMask)|mode;
+    SET(vfgGeneration,next>current?next:next+4);
     vfgCounters.recent=0;
     // Exclude already queued images from the new rolling HUD. Keep the
     // cumulative presentation counters intact for before/after reports.
@@ -47,7 +51,7 @@ static void vfgVisibility(bool visible) {
     os_unfair_lock_unlock(&vfgStatsLock);
 }
 
-static void vfgRecord(double shown,double issued,bool generated) {
+static void vfgRecord(double shown,double issued,bool generated,double packetAge) {
     os_unfair_lock_lock(&vfgStatsLock);
     VFGCounters *s=&vfgCounters;
     if (!(shown>0) || !isfinite(shown)) {
@@ -61,6 +65,9 @@ static void vfgRecord(double shown,double issued,bool generated) {
         s->lastShown[slot]=shown;
         s->generated[slot]=generated;
         s->latencyMS[generated]+=MAX(0,(shown-issued)*1000);
+        // Registration follows drawable acquisition. Include the time since
+        // mtld3d created the present packet to expose queues *before* Metal.
+        if (!generated) s->gameAgeMS+=MAX(0,(shown-issued+packetAge)*1000);
         if (s->last>0) {
             double ms=(shown-s->last)*1000;
             s->ticks[(unsigned)MIN(VFGBins-1,round(ms*4))]++;
@@ -97,19 +104,20 @@ static void vfgGPU(double issued,double start,double end) {
     os_unfair_lock_unlock(&vfgStatsLock);
 }
 
-static void vfgWatch(id<MTLDrawable> drawable,bool generated) {
+static void vfgWatch(id<MTLDrawable> drawable,bool generated,double packetAge) {
     os_unfair_lock_lock(&vfgStatsLock);
     vfgCounters.submitted[generated]++;
     os_unfair_lock_unlock(&vfgStatsLock);
     double start=CACurrentMediaTime();
     [drawable addPresentedHandler:^(id<MTLDrawable> shown) {
-        vfgRecord(shown.presentedTime,start,generated);
+        vfgRecord(shown.presentedTime,start,generated,packetAge);
     }];
 }
 
 static NSDictionary *vfgReportAt(double now) {
     os_unfair_lock_lock(&vfgStatsLock);
     VFGCounters s=vfgCounters;
+    uint64_t generation=GET(vfgGeneration);
     os_unfair_lock_unlock(&vfgStatsLock);
     uint64_t count=s.shown[0]+s.shown[1];
     bool stale=s.occluded || (count && now-s.lastArrival>.5);
@@ -128,7 +136,8 @@ static NSDictionary *vfgReportAt(double now) {
     NSMutableArray *bins=[NSMutableArray arrayWithCapacity:VFGBins];
     for (unsigned i=0;i<VFGBins;i++) [bins addObject:@(s.ticks[i])];
     NSArray *states=@[@"off",@"display",@"format",@"priming",@"active",@"unavailable",@"timeout",@"paused"];
-    return @{@"generation":@(GET(vfgGeneration)),@"state":states[GET(vfgStatus)],@"refresh":@(GET(vfgRate)),@"errors":@(GET(vfgErrors)),
+    return @{@"generation":@(generation),@"adaptive":@((generation&VFGModeMask)==VFGAdaptiveMode),
+             @"gameAgeMS":@(s.gameAgeMS),@"state":states[GET(vfgStatus)],@"refresh":@(GET(vfgRate)),@"errors":@(GET(vfgErrors)),
              @"occluded":@(s.occluded),@"stale":@(stale),@"visibilityChanges":@(s.visibilityChanges),
              @"game":@(s.shown[0]),@"generated":@(s.shown[1]),
              @"submitted":@(s.submitted[0]),@"interpolated":@(s.submitted[1]),

@@ -220,7 +220,9 @@ static void vltTick(void) {
     if (now>=pollAt) {
         if (vltCompare) {
             int frameMode=vltRead(@"interpolate");
-            if (frameMode=='0' || frameMode=='1') vfgCompare(frameMode=='0');
+            if (frameMode=='0') vfgSelect(VFGOriginalMode);
+            else if (frameMode=='1') vfgSelect(VFGDoubleMode);
+            else if (frameMode=='2') vfgSelect(VFGAdaptiveMode);
         }
         if (!vltFramesOnly) SET(vltWanted,vltRead(@"mode")=='1');
         pollAt=now+100000000;
@@ -263,7 +265,8 @@ static bool vltActive(void) {
             on=true;
             vltFramesOnly=getenv("VELA_TEXTURE_FRAMES_ONLY")!=NULL;
             const char *pair=getenv("VELA_TEXTURE_INTERPOLATE");
-            vltCompare=pair && !strcmp(pair,"1");
+            vltCompare=pair && (!strcmp(pair,"1") || !strcmp(pair,"2"));
+            if (vltCompare && *pair=='2') vfgSelect(VFGAdaptiveMode);
             if (vltFramesOnly) mode='0';
             SET(vltWanted,mode=='1'); SET(vltEnabled,mode=='1');
             vltWorker=dispatch_queue_create("vela.texture.processing",

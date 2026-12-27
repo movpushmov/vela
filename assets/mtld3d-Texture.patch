@@ -14,10 +14,10 @@
 +    fn vela_texture_bind(enc: *const c_void, tex: *const c_void, slot: usize) -> bool;
 +    fn vela_present_begin();
 +    fn vela_frame_prepare(drawable: *const c_void, queue: *const c_void, micro_hz: u32, minimum: f64,
-+                          lease: *mut *mut c_void, pair: *mut bool) -> *mut c_void;
++                          age: f64, lease: *mut *mut c_void, pair: *mut bool) -> *mut c_void;
 +    fn vela_frame_encode(lease: *const c_void, buffer: *const c_void, extra: *const c_void) -> f64;
 +    fn vela_frame_real(lease: *const c_void, buffer: *const c_void, real: *const c_void,
-+                       queued: f64, drawables: f64, second: f64);
++                       queued: f64, drawables: f64, second: f64, age: f64);
 +    fn vela_frame_paced_hz() -> u32;
 +    fn vela_present_end(width: usize, height: usize, out_width: usize, out_height: usize,
 +                        settled: bool, presented: bool);
@@ -39,7 +39,7 @@
 -        )
 +        );
 +        // SAFETY: the presentation thread publishes the current pair rate
-+        // atomically. Never retire an interpolated game frame at GPU finish.
++        // atomically. Adaptive mode keeps the original swapchain pace.
 +        let hz = unsafe { vela_frame_paced_hz() };
 +        if hz >= 120 {
 +            Some(std::time::Duration::from_secs_f64(2.0 / f64::from(hz)))
@@ -66,7 +66,7 @@
 +pub(super) fn prepare_frame(
 +    drawable: &ProtocolObject<dyn CAMetalDrawable>,
 +    queue: &ProtocolObject<dyn MTLCommandQueue>,
-+    attachment: Option<&attachment::Attachment>,
++    attachment: Option<&attachment::Attachment>, ready: std::time::Instant,
 +) -> VelaFrame {
 +    let mut lease = core::ptr::null_mut();
 +    let mut pair = false;
@@ -77,7 +77,7 @@
 +    unsafe {
 +        let target = vela_frame_prepare(
 +            core::ptr::from_ref(drawable).cast(), core::ptr::from_ref(queue).cast(),
-+            rate, minimum, &mut lease, &mut pair,
++            rate, minimum, ready.elapsed().as_secs_f64(), &mut lease, &mut pair,
 +        );
 +        VelaFrame {
 +            lease: Retained::from_raw(lease.cast()),
@@ -119,7 +119,7 @@
 +        &self,
 +        cb: &ProtocolObject<dyn MTLCommandBuffer>,
 +        real: Option<&ProtocolObject<dyn CAMetalDrawable>>,
-+        waits: u64,
++        waits: u64, age: f64,
 +    ) {
 +        // SAFETY: All +0 pointers are borrowed only for this call. A
 +        // missing second drawable aborts the pair and invalidates history.
@@ -128,7 +128,7 @@
 +                self.lease.as_deref().map_or(core::ptr::null(), |v| core::ptr::from_ref(v).cast()),
 +                core::ptr::from_ref(cb).cast(),
 +                real.map_or(core::ptr::null(), |v| core::ptr::from_ref(v).cast()),
-+                self.queued, waits as f64 * 1e-9, self.second_ns as f64 * 1e-9,
++                self.queued, waits as f64 * 1e-9, self.second_ns as f64 * 1e-9, age,
 +            );
 +        }
 +    }
@@ -325,7 +325,7 @@
  
 +    // Compile optional pipelines and reserve the second command buffer
 +    // outside the pending-frames lock. Allocation failure keeps one real frame.
-+    let mut frame = command::prepare_frame(&drawable, queue, attachment.as_deref());
++    let mut frame = command::prepare_frame(&drawable, queue, attachment.as_deref(), ready_at);
 +    let second = if frame.pair { diagnostics::command_buffer(queue) } else { None };
      let mut inner = state.lock();
      let Ok((source, cb)) = present_inputs(&inner, queue, seq) else {
@@ -373,7 +373,7 @@
 +        (Some(drawable), cb)
 +    };
 +    let presented = drawable.as_deref().and_then(|d| command::encode_present(&cb, d, &frame, &args));
-+    frame.track_real(&cb, drawable.as_deref().filter(|_| presented.is_some()), drawable_wait_ns);
++    frame.track_real(&cb, drawable.as_deref().filter(|_| presented.is_some()), drawable_wait_ns, ready_at.elapsed().as_secs_f64());
 +    let paced = presented.unwrap_or(false);
      // A present that waits for the display finishes its frame once it is on
      // screen: its mark moves into the drawable's presented handler, which

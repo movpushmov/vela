@@ -183,7 +183,36 @@ static void liveChecks(NSString *directory,BOOL cached) {
     printf("Metal and VideoToolbox passed (%s), including sRGB, mipmaps, memory pressure, switching and invalidation\n",
            cached?"warm cache":"cold inference");
 }
+static int adaptiveRun(double hz,int fps) {
+    VFGClock clock={0};
+    int count=0;
+    for (int i=0;i<=fps;i++) {
+        // Uneven time obtaining a drawable does not mean a slower producer.
+        double queued=(i%3)*.0006;
+        count+=vfgFill(&clock,1000.+i/(double)fps+queued,queued,hz,i!=0);
+    }
+    return count;
+}
+static void adaptiveChecks(void) {
+    assert(adaptiveRun(144,108)==36);
+    assert(adaptiveRun(144,120)==24);
+    assert(adaptiveRun(144,144)==0 && adaptiveRun(144,160)==0);
+    assert(adaptiveRun(144,72)==72 && adaptiveRun(144,48)==48);
+    assert(adaptiveRun(120,80)==40 && adaptiveRun(240,180)==60);
+    assert(adaptiveRun(143.91,108)==35);
+    VFGClock clock={0};
+    assert(!vfgFill(&clock,1,0,144,false));
+    assert(!vfgFill(&clock,1.01,0,144,true));
+    assert(!vfgFill(&clock,1.03,.007,144,true)); // real frame already waiting
+    assert(!vfgFill(&clock,1.04,0,144,false));  // mode change
+    assert(!vfgFill(&clock,1.10,0,144,true));   // discontinuity
+    assert(!vfgFill(&clock,1.09,0,144,true));
+    assert(!vfgFill(&clock,1.11,NAN,144,true));
+    assert(!vfgFill(&clock,1.12,0,144,true));
+    puts("Adaptive frame budget, full-rate bypass and backlog checks passed");
+}
 static void pacingChecks(void) {
+    adaptiveChecks();
     assert(vfgFrequency(143908000,0)==144 && vfgFrequency(144000000,1./144)==144);
     assert(vfgFrequency(120000000,0)==120 && vfgFrequency(240000000,0)==240);
     assert(!vfgFrequency(0,0) && !vfgFrequency(60000000,0));
@@ -192,11 +221,11 @@ static void pacingChecks(void) {
     SET(vfgRate,144);
     for (int n=0;n<=864;n++) {
         double at=100.0+n/144.;
-        vfgRecord(at,at-0.01,(n&1)!=0);
+        vfgRecord(at,at-0.01,(n&1)!=0,.002);
     }
-    vfgRecord(0,0,true);
-    vfgRecord(103,102,false);
-    vfgRecord(106,105,true);
+    vfgRecord(0,0,true,.002);
+    vfgRecord(103,102,false,.002);
+    vfgRecord(106,105,true,.002);
     vfgWait(.015,.012,.006);
     vfgGPU(0,1,2);
     vfgGPU(100,99,101);
@@ -205,21 +234,22 @@ static void pacingChecks(void) {
     NSDictionary *stats=vfgReport();
     assert([stats[@"gpuSamples"] intValue]==1 && [stats[@"gpuWaitMS"] intValue]==250 && [stats[@"gpuRunMS"] intValue]==125);
     assert([stats[@"game"] intValue]==433 && [stats[@"generated"] intValue]==432);
+    assert(fabs([stats[@"gameAgeMS"] doubleValue]-433*12.)<.01);
     assert([stats[@"displayFPS"] intValue]==144 && [stats[@"gameFPS"] intValue]==72);
     assert([stats[@"generatedDrops"] intValue]==1 && [stats[@"outOfOrder"] intValue]==1);
     assert([stats[@"intervalsQuarterMS"][28] intValue]==864);
     assert([stats[@"duplicates"] intValue]==1 && ![stats[@"missedRefreshes"] intValue]);
     assert([stats[@"queueMS"] intValue]==15 && [stats[@"drawableMS"] intValue]==12 &&
            [stats[@"secondMS"] intValue]==6);
-    vfgRecord(106+2./144.,106,false);
+    vfgRecord(106+2./144.,106,false,.002);
     assert([vfgReport()[@"missedRefreshes"] intValue]==1 && ![vfgReport()[@"late"] intValue]);
-    vfgRecord(109,108.99,false);
+    vfgRecord(109,108.99,false,.002);
     assert([vfgReport()[@"late"] intValue]==1);
-    vfgCompare(true);
-    vfgCompare(true);
+    vfgSelect(VFGOriginalMode);
+    vfgSelect(VFGOriginalMode);
     assert(GET(vfgGeneration)==1 && ![vfgReport()[@"displayFPS"] intValue]);
     double now=CACurrentMediaTime()+120;
-    for (int n=0;n<=180;n++) vfgRecord(now+n/90.,now+n/90.-.01,false);
+    for (int n=0;n<=180;n++) vfgRecord(now+n/90.,now+n/90.-.01,false,.002);
     stats=vfgReport();
     assert([stats[@"gameFPS"] intValue]==90 && [stats[@"displayFPS"] intValue]==90);
     assert([stats[@"generated"] intValue]==432);
@@ -228,17 +258,28 @@ static void pacingChecks(void) {
     stats=vfgReportAt(CACurrentMediaTime()+1);
     assert([stats[@"stale"] boolValue] && [stats[@"displayFPS"] intValue]==0);
     vfgVisibility(false);vfgVisibility(false);
-    vfgRecord(now+3,now+2.99,false);
+    vfgRecord(now+3,now+2.99,false,.002);
     stats=vfgReport();
     assert([stats[@"visibilityChanges"] intValue]==1 && [stats[@"occluded"] boolValue]);
     assert([stats[@"gameFPS"] intValue]==0 && [stats[@"stale"] boolValue]);
     vfgVisibility(true);
-    for (int n=0;n<=60;n++) vfgRecord(now+4+n/60.,now+4+n/60.-.01,false);
+    for (int n=0;n<=60;n++) vfgRecord(now+4+n/60.,now+4+n/60.-.01,false,.002);
     stats=vfgReport();
     assert([stats[@"visibilityChanges"] intValue]==2 && ![stats[@"occluded"] boolValue]);
     assert(![stats[@"stale"] boolValue] && [stats[@"displayFPS"] intValue]==60);
-    vfgCompare(false);
-    assert(GET(vfgGeneration)==2 && ![vfgReport()[@"gameFPS"] intValue]);
+    vfgSelect(VFGDoubleMode);
+    assert(GET(vfgGeneration)==4 && ![vfgReport()[@"gameFPS"] intValue]);
+    SET(vfgStatus,VFGActive);
+    assert(vela_frame_paced_hz()==144);
+    vfgSelect(VFGAdaptiveMode);
+    assert(vela_frame_paced_hz()==0 && [vfgReport()[@"adaptive"] boolValue]);
+    vfgSelect(VFGOriginalMode);
+    assert(vela_frame_paced_hz()==0);
+    vfgSelect(VFGAdaptiveMode);
+    assert(GET(vfgGeneration)==10 && vela_frame_paced_hz()==0);
+    vfgSelect(VFGDoubleMode);
+    assert(vela_frame_paced_hz()==144);
+    SET(vfgStatus,VFGOff);
     puts("Refresh limits, gaps, independent counters and live A/B switching passed");
 }
 int main(int argc,char **argv) {@autoreleasepool{

@@ -9,9 +9,32 @@ static bool vfgEnabled(void) {
     static bool on;
     dispatch_once(&once,^{
         const char *mode=getenv("VELA_TEXTURE_INTERPOLATE");
-        on=mode && !strcmp(mode,"1") && vltActive();
+        on=mode && (!strcmp(mode,"1") || !strcmp(mode,"2")) && vltActive();
     });
     return on;
+}
+
+// A display refresh is one unit. Count demand at the game submitter, before
+// waiting for Metal drawables. Budget at most one extra position per pair.
+// Excess capacity is never banked over a stall or a queue full of real frames.
+typedef struct { double ready,credit; } VFGClock;
+static bool vfgFill(VFGClock *clock,double now,double queued,double hz,bool continuous) {
+    double ready=now-queued;
+    double delta=ready-clock->ready;
+    clock->ready=ready;
+    if (!continuous || !(delta>0 && delta<.050) || !(queued>=0) || !(hz>0)) {
+        clock->credit=0;
+        return false;
+    }
+    double slots=delta*hz;
+    clock->credit=fmax(-1.0,fmin(1.999,clock->credit+slots-1));
+    if (queued*hz>.45) {
+        clock->credit=fmin(0,clock->credit);
+        return false;
+    }
+    if (clock->credit<1.-1e-7) return false;
+    clock->credit-=1;
+    return true;
 }
 
 @interface VFGSession : NSObject {
@@ -20,6 +43,7 @@ static bool vfgEnabled(void) {
     __weak id<MTLCommandQueue> queue;
     _Atomic bool failed;
     unsigned next, hz;
+    VFGClock clock;
     uint64_t last,generation;
 }
 @end
@@ -32,7 +56,7 @@ static bool vfgEnabled(void) {
 @public
     VFGSession *session;
     unsigned index;
-    bool pair;
+    bool pair,adaptive,continuous;
 }
 @end
 @implementation VFGLease
@@ -48,23 +72,23 @@ static bool vfgRecent(uint64_t last,uint64_t now) {
     return last && now>last && now-last<50000000;
 }
 
-// Keep the guest latency mark alive through the *real* presentation
-// on immediate-mode swapchains once the first pair is available.
+// Only fixed ×2 needs the two-refresh guest latency mark. In adaptive
+// mode the game retains its own vsync policy and can run above half rate.
 uint32_t vela_frame_paced_hz(void) {
-    return !(GET(vfgGeneration)&1) && GET(vfgStatus)==VFGActive ? GET(vfgRate) : 0;
+    return (GET(vfgGeneration)&VFGModeMask)==VFGDoubleMode && GET(vfgStatus)==VFGActive ? GET(vfgRate) : 0;
 }
 
 // Called before the presenter's queue lock. All +1 returns are consumed
 // by objc2 Retained, including early returns while acquiring a drawable.
 void *vela_frame_prepare(const void *draw,const void *cmdQueue,uint32_t microHz,double minimum,
-                         void **lease,bool *pair) {
+                         double queued,void **lease,bool *pair) {
     *lease=NULL;*pair=false;
     if (!vltActive()) return NULL;
     double hz=microHz/1e6;
     SET(vfgRate,hz>=24.0 && hz<=1000.0?(unsigned)round(hz):0);
     if (!vfgEnabled()) return NULL;
     uint64_t generation=GET(vfgGeneration);
-    if (generation&1) {SET(vfgStatus,VFGPaused);return NULL;}
+    if ((generation&VFGModeMask)==VFGOriginalMode) {SET(vfgStatus,VFGPaused);return NULL;}
     unsigned rate=vfgFrequency(microHz,minimum);
     if (!rate) {SET(vfgStatus,VFGDisplay);return NULL;}
     id<CAMetalDrawable> drawable=(__bridge id<CAMetalDrawable>)draw;
@@ -87,7 +111,10 @@ void *vela_frame_prepare(const void *draw,const void *cmdQueue,uint32_t microHz,
     }
     if (!s->engine || atomic_load(&s->failed)) {SET(vfgStatus,VFGUnavailable);return NULL;}
     VFGLease *ticket=[VFGLease new];ticket->session=s;ticket->index=s->next;
-    ticket->pair=generation==s->generation && vfgRecent(s->last,clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
+    uint64_t now=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    ticket->adaptive=(generation&VFGModeMask)==VFGAdaptiveMode;
+    ticket->continuous=generation==s->generation && vfgRecent(s->last,now);
+    ticket->pair=ticket->adaptive?vfgFill(&s->clock,now*1e-9,queued,hz,ticket->continuous):ticket->continuous;
     s->generation=generation;
     *pair=ticket->pair;*lease=(__bridge_retained void *)ticket;
     return (__bridge_retained void *)s->engine->frame[ticket->index];
@@ -96,10 +123,10 @@ void *vela_frame_prepare(const void *draw,const void *cmdQueue,uint32_t microHz,
 // The real frame reads private history. Keep it alive through the second
 // command buffer, including if the game changes size or the layer disappears.
 void vela_frame_real(const void *lease,const void *buffer,const void *real,
-                     double queued,double drawables,double second) {
+                     double queued,double drawables,double second,double age) {
     if (!vltActive()) return;
     vfgWait(queued,drawables,second);
-    if (real) vfgWatch((__bridge id<CAMetalDrawable>)real,false);
+    if (real) vfgWatch((__bridge id<CAMetalDrawable>)real,false,age);
     if (!lease) return;
     VFGLease *ticket=(__bridge VFGLease *)lease;
     VFGSession *s=ticket->session;
@@ -149,13 +176,13 @@ double vela_frame_encode(const void *lease,const void *buffer,const void *extra)
     s->last=now;s->next=1-ticket->index;
     if (!pair) {
         if (expected) INC(vfgTimeouts);
-        SET(vfgStatus,expected?VFGTimeout:VFGPriming);
+        SET(vfgStatus,expected?VFGTimeout:(ticket->adaptive && ticket->continuous?VFGActive:VFGPriming));
         return 0;
     }
     // Leave a small scheduling margin before the next display tick. Metal
     // rounds a missed minimum-duration deadline up to a later refresh.
     double interval=0.91/s->hz;
-    vfgWatch(mid,true);
+    vfgWatch(mid,true,0);
     [cb presentDrawable:mid afterMinimumDuration:interval];
     SET(vfgStatus,VFGActive);
     return interval;

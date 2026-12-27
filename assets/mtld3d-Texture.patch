@@ -1,6 +1,6 @@
 --- a/unix/unix/src/metal/command.rs
 +++ b/unix/unix/src/metal/command.rs
-@@ -52,6 +52,18 @@
+@@ -52,6 +52,22 @@
  };
  
  pub mod diagnostics;
@@ -13,13 +13,97 @@
 +    fn vela_texture_copy(dst: *const c_void, src: *const c_void, whole: bool);
 +    fn vela_texture_bind(enc: *const c_void, tex: *const c_void, slot: usize) -> bool;
 +    fn vela_present_begin();
++    fn vela_frame_prepare(drawable: *const c_void, queue: *const c_void, micro_hz: u32, minimum: f64,
++                          lease: *mut *mut c_void, pair: *mut bool) -> *mut c_void;
++    fn vela_frame_encode(lease: *const c_void, buffer: *const c_void, real: *const c_void,
++                         extra: *const c_void, copied: bool) -> f64;
 +    fn vela_present_end(width: usize, height: usize, out_width: usize, out_height: usize,
 +                        settled: bool, presented: bool);
 +}
  
  /// `Retained<ProtocolObject<dyn MTLCommandBuffer>>` is not `Send`/`Sync` in objc2.
  ///
-@@ -982,6 +994,9 @@
+@@ -825,16 +841,68 @@
+ /// The present pass ([`encode_present_into`]), then the throttled
+ /// `presentDrawable`. Runs on the presenter thread under its state's lock;
+ /// reads the attachment record's atomics and touches no `AppKit` object.
++// Keep the Vela history target and its matching lease alive through commit.
++pub(super) struct VelaFrame {
++    lease: Option<Retained<objc2::runtime::AnyObject>>,
++    target: Option<Retained<ProtocolObject<dyn MTLTexture>>>,
++    pub(super) pair: bool,
++}
++
++pub(super) fn prepare_frame(
++    drawable: &ProtocolObject<dyn CAMetalDrawable>,
++    queue: &ProtocolObject<dyn MTLCommandQueue>,
++    attachment: Option<&attachment::Attachment>,
++) -> VelaFrame {
++    let mut lease = core::ptr::null_mut();
++    let mut pair = false;
++    let rate = attachment.filter(|a| !a.displays_nothing()).map_or(0, |a| a.display_rate());
++    let minimum = attachment.map_or(0.0, |a| a.min_present_duration_sec());
++    // SAFETY: inputs are live for the call. Both optional +1 returns are
++    // transferred to objc2, even on a subsequent early presenter return.
++    unsafe {
++        let target = vela_frame_prepare(
++            core::ptr::from_ref(drawable).cast(), core::ptr::from_ref(queue).cast(),
++            rate, minimum, &mut lease, &mut pair,
++        );
++        VelaFrame {
++            lease: Retained::from_raw(lease.cast()),
++            target: Retained::from_raw(target.cast()),
++            pair,
++        }
++    }
++}
++
+ /// Returns whether the present waits for the display, i.e. carries a minimum
+ /// duration (vsync, a divided interval or the frame cap).
+ pub fn encode_present(
+     cmd_buf: &ProtocolObject<dyn MTLCommandBuffer>,
+     drawable: &ProtocolObject<dyn CAMetalDrawable>,
++    frame: &VelaFrame,
++    extra: Option<&ProtocolObject<dyn CAMetalDrawable>>,
+     args: &PresentEncode<'_>,
+ ) -> bool {
+     let attachment = args.attachment;
+     let drawable_texture = drawable.texture();
+-    encode_present_into(cmd_buf, &drawable_texture, args);
++    let target = frame.target.as_deref().filter(|tex| {
++        tex.width() == drawable_texture.width() && tex.height() == drawable_texture.height()
++            && tex.pixelFormat() == drawable_texture.pixelFormat()
++    });
++    encode_present_into(cmd_buf, target.unwrap_or(&drawable_texture), args);
++    let copied = target.is_some_and(|src| {
++        encode_present_copy(cmd_buf, src, &PresentTarget::whole(&drawable_texture), 0)
++    });
++    if target.is_some() && !copied {
++        encode_present_into(cmd_buf, &drawable_texture, args);
++    }
++    // SAFETY: borrows remain valid through synchronous encoding. Metal
++    // owns the scheduled drawable. No game mark is attached to it.
++    let generated_period = unsafe {
++        vela_frame_encode(
++            frame.lease.as_deref().map_or(core::ptr::null(), |v| core::ptr::from_ref(v).cast()),
++            core::ptr::from_ref(cmd_buf).cast(), core::ptr::from_ref(drawable).cast(),
++            extra.map_or(core::ptr::null(), |d| core::ptr::from_ref(d).cast()), copied,
++        )
++    };
+     mtld3d_shared::crumb!("submit:present", args.drawable_wait_ns);
+     // Throttle presents to `1/panel_max_hz` when the guest asked
+     // for vsync (PE-side `D3DPRESENT_INTERVAL_*` mapping), or to the
+@@ -846,7 +914,8 @@
+     // `0.0` means free-run (D3DPRESENT_INTERVAL_IMMEDIATE): drop the
+     // throttle.
+     let drawable_obj = ProtocolObject::from_ref(drawable);
+-    let min_duration = attachment.map_or(0.0, |att| att.min_present_duration_sec());
++    let min_duration = attachment.map_or(0.0, |att| att.min_present_duration_sec())
++        .max(generated_period);
+     if min_duration > 0.0 {
+         cmd_buf.presentDrawable_afterMinimumDuration(drawable_obj, min_duration);
+     } else {
+@@ -982,6 +1051,9 @@
          .filter(|att| att.gamma_active())
          .map_or(0, |att| att.layer());
  
@@ -29,7 +113,7 @@
      let presented = if hdr {
          match route {
              PresentRoute::Upscale => encode_hdr_present_upscaled(
-@@ -1024,6 +1039,13 @@
+@@ -1024,6 +1096,13 @@
              PresentRoute::Shader => encode_present_copy(cmd_buf, args.source, &target, gamma_layer),
          }
      };
@@ -43,7 +127,7 @@
      if !presented {
          // The drawable is framebuffer-only, so no blit can write it, and a
          // drawable presented with nothing written reads as noise (magenta on
-@@ -2538,6 +2560,15 @@
+@@ -2538,6 +2617,15 @@
                      continue;
                  }
                  mtld3d_shared::crumb!("blit:buf2tex", cmd.src_handle, cmd.dst_handle);
@@ -59,7 +143,7 @@
                  // `depth` is the slice count (1 for a 2D texture, >1 for a
                  // volume/3D texture) and `bytes_per_image` the per-slice byte
                  // stride. For the 2D hot path the PE side passes `depth == 1`
-@@ -2669,6 +2700,16 @@
+@@ -2669,6 +2757,16 @@
                      },
                  );
                  mtld3d_shared::crumb!("blit:tex2tex", cmd.src_handle, cmd.dst_handle);
@@ -76,7 +160,7 @@
                  // SAFETY: objc2 typed binding; the encoder retains `src`/`dst`
                  // into the command buffer's resource set; the region fits both
                  // live mip extents, including depth, as checked above. Array
-@@ -3213,7 +3254,10 @@
+@@ -3213,7 +3311,10 @@
                      // SAFETY: objc2 typed binding; the encoder retains the
                      // texture into the command buffer's resource set.
                      unsafe {
@@ -88,6 +172,36 @@
                      }
                  }
                  Some(CommandType::SetVertexTexture) => {
+--- a/unix/unix/src/metal/presenter.rs
++++ b/unix/unix/src/metal/presenter.rs
+@@ -1021,6 +1021,18 @@
+         return true;
+     };
+ 
++    // Vela Lab: never compile a pipeline or wait for either drawable
++    // under the pending-frames lock. The game keeps the later drawable.
++    let frame = command::prepare_frame(&drawable, queue, attachment.as_deref());
++    let (drawable, extra) = if frame.pair {
++        let _wait = NanosSetTimer::start(&raw mut drawable_wait_ns);
++        match layer.nextDrawable() {
++            Some(real) => (real, Some(drawable)),
++            None => (drawable, None),
++        }
++    } else {
++        (drawable, None)
++    };
+     let mut inner = state.lock();
+     let Ok((source, cb)) = present_inputs(&inner, queue, seq) else {
+         pop_and_drop(&mut inner, state);
+@@ -1029,6 +1041,8 @@
+     let paced = command::encode_present(
+         &cb,
+         &drawable,
++        &frame,
++        extra.as_deref(),
+         &PresentEncode {
+             record,
+             attachment: attachment.as_ref(),
 --- a/unix/unix/src/metal/upscale.rs
 +++ b/unix/unix/src/metal/upscale.rs
 @@ -448,6 +448,14 @@

@@ -175,7 +175,29 @@ static void liveChecks(NSString *directory,BOOL cached) {
     printf("Metal and VideoToolbox passed (%s), including sRGB, mipmaps, memory pressure, switching and invalidation\n",
            cached?"warm cache":"cold inference");
 }
+static void pacingChecks(void) {
+    assert(vfgFrequency(143908000,0)==144 && vfgFrequency(144000000,1./144)==144);
+    assert(vfgFrequency(120000000,0)==120 && vfgFrequency(240000000,0)==240);
+    assert(!vfgFrequency(0,0) && !vfgFrequency(60000000,0));
+    assert(!vfgFrequency(144000000,1./90) && !vfgFrequency(144000000,NAN));
+    assert(!vfgRecent(0,1) && !vfgRecent(1,50000001) && vfgRecent(2,15000000));
+    for (int n=0;n<=864;n++) {
+        double at=100.0+n/144.;
+        vfgRecord(at,at-0.01,(n&1)!=0);
+    }
+    vfgRecord(0,0,true);
+    vfgRecord(103,102,false);
+    NSDictionary *stats=vfgReport();
+    assert([stats[@"game"] intValue]==433 && [stats[@"generated"] intValue]==432);
+    assert([stats[@"displayFPS"] intValue]==144 && [stats[@"gameFPS"] intValue]==72);
+    assert([stats[@"generatedDrops"] intValue]==1 && [stats[@"outOfOrder"] intValue]==1);
+    assert([stats[@"intervalsQuarterMS"][28] intValue]==864);
+    vfgRecord(109,108.99,false);
+    assert([vfgReport()[@"late"] intValue]==1);
+    puts("Refresh limits, long gaps, dropped frames and separate drawable counters passed");
+}
 int main(int argc,char **argv) {@autoreleasepool{
+    pacingChecks();
     colorChecks();
     if(argc==3)liveChecks([NSString stringWithUTF8String:argv[1]],strcmp(argv[2],"warm")==0);
     return 0;

@@ -47,6 +47,9 @@ export fn overlayEvent(e:&Json){
     if k=="front"{previousText="—";panelId=id;if mode(id)!="Скрыт"{os("runtime","measure",id);}return;}
     if k=="sample"{
         let fps=metric(p,"fps");let line=tr("hud.frameLabel")+metric(p,"intervalMS")+tr("hud.gpu")+metric(p,"gpuMS")+tr("hud.ms");
+        if num(p,"displayFPS")>0 && p.has("gameFPS"){
+            fps=tr("frame.game")+" "+toString(num(p,"gameFPS"))+"  ·  "+tr("frame.display")+" "+toString(num(p,"displayFPS"));
+        }
         if id==current(){os("draw","chart",os("chart",id));}
         if yes(e,"front"){
             previousText=fps;floating(id,p,rec);

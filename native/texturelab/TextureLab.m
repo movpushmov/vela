@@ -13,6 +13,7 @@
 #define GET(n) atomic_load_explicit(&(n),memory_order_relaxed)
 #define SET(n,v) atomic_store_explicit(&(n),(v),memory_order_relaxed)
 #define INC(n) atomic_fetch_add_explicit(&(n),1,memory_order_relaxed)
+#import "FrameMetrics.inc"
 static _Atomic uint64_t vltRaw, vltGPU, vltBinds, vltDraws;
 static _Atomic unsigned vltUploads, vltCandidates, vltChanges, vltFrames, vltSkipped,
     vltSlots[16], vltApplied[16], vltBaseCount[4];
@@ -29,6 +30,7 @@ static uint64_t vltPictureInfo(size_t w,size_t h,size_t outW,size_t outH,unsigne
     if (!w || !h || !outW || !outH || (w | h | outW | outH)>32767) return 0;
     return w | (h<<15) | (outW<<30) | (outH<<45) | ((uint64_t)route<<60);
 }
+static bool vltFramesOnly;
 static _Atomic bool vltWanted, vltEnabled;
 static uint64_t vltGPUCap;
 static const uint64_t vltRawCap=128*1024*1024;
@@ -189,7 +191,7 @@ static void vltReport(void) {
     for (int i=0;i<16;i++) { [slots addObject:@(GET(vltSlots[i]))];[replaced addObject:@(GET(vltApplied[i]))]; }
     uint64_t picture=GET(vltPicture);
     NSArray *routes=@[@"failed",@"native",@"metalfx",@"settling",@"filter"];
-    NSDictionary *stats=@{@"version":@2,@"pid":@(getpid()),
+    NSDictionary *stats=@{@"version":@2,@"pid":@(getpid()),@"presentation":vfgReport(),
         @"width":@(picture&32767),@"height":@((picture>>15)&32767),
         @"outputWidth":@((picture>>30)&32767),@"outputHeight":@((picture>>45)&32767),
         @"route":routes[picture>>60],@"metalFXFrames":@(GET(vltMetalFXFrames)),
@@ -211,7 +213,7 @@ static void vltTick(void) {
     static unsigned reported,processed;
     static bool previous;
     uint64_t now=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-    if (now>=pollAt) {
+    if (!vltFramesOnly && now>=pollAt) {
         int mode=vltRead(@"mode");
         SET(vltWanted,mode=='1');
         pollAt=now+100000000;
@@ -252,6 +254,8 @@ static bool vltActive(void) {
             int mode=vltRead(@"mode");
             if (mode!='0' && mode!='1') return;
             on=true;
+            vltFramesOnly=getenv("VELA_TEXTURE_FRAMES_ONLY")!=NULL;
+            if (vltFramesOnly) mode='0';
             SET(vltWanted,mode=='1'); SET(vltEnabled,mode=='1');
             vltWorker=dispatch_queue_create("vela.texture.processing",
                 dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL,QOS_CLASS_UTILITY,0));
@@ -344,7 +348,9 @@ bool vela_texture_bind(void *renderer,void *texture,size_t slot) {
     INC(vltDraws); INC(vltApplied[slot]);
     return true;
 }
+#import "FrameGeneration.inc"
 void vela_present_begin(void) {
+    vfgValid=false;
     vltInPresent=true;
     vltFXEncoded=false;
 }
@@ -352,6 +358,7 @@ void vela_metalfx_encoded(void) {
     if (vltInPresent) vltFXEncoded=true;
 }
 void vela_present_end(size_t w,size_t h,size_t outW,size_t outH,bool settled,bool presented) {
+    vfgValid=vltInPresent && presented && settled;
     bool used=vltInPresent && vltFXEncoded;
     vltInPresent=false;
     vltFXEncoded=false;

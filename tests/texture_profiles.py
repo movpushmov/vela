@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory() as folder:
         return plan
 
     def ordinary(plan):
-        assert not {"VELA_TEXTURE_DIR", "WINEDLLPATH"}.intersection(plan["env"])
+        assert not {"VELA_TEXTURE_DIR", "WINEDLLPATH", "VELA_TEXTURE_INTERPOLATE", "VELA_TEXTURE_FRAMES_ONLY"}.intersection(plan["env"])
         assert ";d3d9=n" not in plan["env"].get("WINEDLLOVERRIDES", "")
 
     spec = audit()
@@ -71,6 +71,17 @@ with tempfile.TemporaryDirectory() as folder:
     spatial = config(renderScale=75) is not None
     if "--require-spatial" in sys.argv:
         assert spatial, "MetalFX Spatial unavailable"
+    for off in (False, "1", "true", 1, None):
+        assert config(frameGeneration=off) is None
+        assert "VELA_TEXTURE_INTERPOLATE" not in audit()["env"]
+    state["games"] = [dict(card, frameGeneration=True)]
+    gen = audit()["env"]
+    assert gen["VELA_TEXTURE_INTERPOLATE"]=="1"
+    assert ("VELA_TEXTURE_FRAMES_ONLY" in gen) != with_model
+    assert gen["MTLD3D_CONFIG"]=="present.maxFrameLatency=3"
+    expected = (";" + scale(85)) if spatial else ""
+    assert config(renderScale=85, frameGeneration=True, profile="Вручную", fpsLimit=90,
+                  autoSetup=False)=="present.maxFps=90"+expected+";present.maxFrameLatency=3"
     for pct in (100, 0, -50, 49, 90, 125, None, True, "75;present.maxFps=10"):
         assert config(renderScale=pct) is None
     for pct in (85, 75, 50):
@@ -88,7 +99,7 @@ with tempfile.TemporaryDirectory() as folder:
                           ("EpicGamesLauncher.exe", False), ("setup.exe", False)):
         candidate = games / name
         shutil.copyfile(helper, candidate)
-        state["games"] = [dict(card, path=str(candidate), renderScale=75, meta=dict(bits=32, api=9))]
+        state["games"] = [dict(card, path=str(candidate), frameGeneration=True, renderScale=75, meta=dict(bits=32, api=9))]
         ordinary_plan = audit()
         ordinary(ordinary_plan)
         assert ordinary_plan["env"].get("MTLD3D_CONFIG") == (scale(75) if spatial and allowed else None)
@@ -96,7 +107,7 @@ with tempfile.TemporaryDirectory() as folder:
     for prop in (dict(engine="Wine Staging"), dict(isolated=True),
                  dict(renderer="OpenGL"), dict(meta=dict(bits=64, api=9)),
                  dict(meta=dict(bits=32, api=11))):
-        state["games"] = [dict(card, **prop)]
+        state["games"] = [dict(card, frameGeneration=True, **prop)]
         ordinary(audit())
     state["games"] = [card]
     # A card with stale 32-bit metadata must never attach the 32-bit layer to a 64-bit PE.
@@ -106,11 +117,11 @@ with tempfile.TemporaryDirectory() as folder:
     for alt in [trial / exe.name, root / "GamesOld" / exe.name, games / "unknown.exe"]:
         alt.parent.mkdir(exist_ok=True)
         shutil.copyfile(helper, alt)
-        state["games"] = [dict(card, path=str(alt))]
+        state["games"] = [dict(card, frameGeneration=True, path=str(alt))]
         ordinary(audit())
     for aid, matched in [("10150", True), ("10180", False), ("123", False)]:
         ref = dict(source="Steam", appID=aid, available=True)
-        state["games"] = [dict(card, store=ref, renderScale=75)]
+        state["games"] = [dict(card, frameGeneration=True, store=ref, renderScale=75)]
         plan = audit()
         ordinary(plan)
         assert "MTLD3D_CONFIG" not in plan["env"]

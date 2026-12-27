@@ -82,6 +82,22 @@ static void sample(Run *s,Dict point){
     if(s.finished||[point[@"duration"]doubleValue]<=0)return;
     double now=NSDate.date.timeIntervalSince1970;
     if([point[@"time"]doubleValue]<=[s.samples.lastObject[@"time"]doubleValue])return;
+#ifdef VELA_TEXTURE_LAB
+    if (s.spec[@"env"][@"VELA_TEXTURE_INTERPOLATE"]) {
+        // A fresh rolling window of drawable timestamps supplements the
+        // host trace. Never derive either number by multiplying a rate.
+        Dict stats=decodeData(bytes(textureStats(s.key,s.started)));
+        Dict present=[stats isKindOfClass:NSDictionary.class]?stats[@"presentation"]:nil;
+        if ([present isKindOfClass:NSDictionary.class] && [present[@"state"] isEqual:@"active"] &&
+            [present[@"displayFPS"] isKindOfClass:NSNumber.class] &&
+            [present[@"gameFPS"] isKindOfClass:NSNumber.class]) {
+            NSMutableDictionary *sample=[point mutableCopy];
+            sample[@"gameFPS"]=present[@"gameFPS"];
+            sample[@"displayFPS"]=present[@"displayFPS"];
+            point=sample;
+        }
+    }
+#endif
     [s.samples addObject:point];s.received=now;
     double cutoff=s.recording?MIN(s.recording.timeIntervalSince1970,now-63):now-63;
     while(s.samples.count&&([s.samples.firstObject[@"time"]doubleValue]<cutoff||s.samples.count>1200))[s.samples removeObjectAtIndex:0];
@@ -194,7 +210,7 @@ static void requestPanel(void){
 static OSStatus hotEvent(EventHandlerCallRef call,EventRef event,void*unused){
     EventHotKeyID k={};if(GetEventParameter(event,kEventParamDirectObject,typeEventHotKeyID,NULL,sizeof k,NULL,&k)||k.signature!=0x56454c41||!front||NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier!=front.pid)return eventNotHandledErr;
 #ifdef VELA_TEXTURE_LAB
-    if(k.id==6 && front.spec[@"env"][@"VELA_TEXTURE_DIR"]){
+    if(k.id==6 && front.spec[@"env"][@"VELA_TEXTURE_DIR"] && !front.spec[@"env"][@"VELA_TEXTURE_FRAMES_ONLY"]){
         BOOL on=!textureMode(front.key);
         if(setTextureMode(front.key,on)){
             textureToast(L(on?@"texture.active":@"texture.off"));
@@ -231,7 +247,7 @@ static void refreshFront(void){
         RegisterEventHotKey(keys[i],controlKey|shiftKey,(EventHotKeyID){0x56454c41,(UInt32)i},GetApplicationEventTarget(),0,&hot[i]);
     }
 #ifdef VELA_TEXTURE_LAB
-    if(front.spec[@"env"][@"VELA_TEXTURE_DIR"]){
+    if(front.spec[@"env"][@"VELA_TEXTURE_DIR"] && !front.spec[@"env"][@"VELA_TEXTURE_FRAMES_ONLY"]){
         RegisterEventHotKey(kVK_ANSI_6,controlKey|shiftKey,(EventHotKeyID){0x56454c41,6},GetApplicationEventTarget(),0,&hot[6]);
         if(!hot[6])notice(L(@"texture.conflict"));
     }

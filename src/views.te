@@ -105,6 +105,7 @@ fn detail(g:&Json):string {
             text=frameScale(g)==100?tr("frame.title"):"MetalFX · "+toString(frameScale(g))+"%";
             if labEligible(g) && os("textureMode",id)=="1" && os("textureReady")=="1"{text+=" · "+tr("texture.active");}
         }
+        if spatial && labEligible(g) && yes(g,"frameGeneration"){text+=" · FG ×2";}
         badge=tool("labDetails","square.3.layers.3d",spatial?tr("frame.title"):tr("compatibility.title"),text,"labBadge");
     }
     let title="<div class='intro'>"+badge+"<h1>"+esc(str(g,"name"))+"</h1><div class='actions'>"+play+"<div class='controls'>"+links+"</div></div></div>";
@@ -169,21 +170,22 @@ export fn labDetails(g:&Json):string{
     let body="";let action="";
     if spatial{body+=framePicker(g);}
     if labEligible(g){
+        if spatial{body+=generationPicker(g);}
         if os("textureReady")=="1"{
-            let stats=decode(os("textureStats",id));
             body+="<div class='frameGroup'><div class='labRow'><b>"+esc(tr("frame.textures"))+"</b><small>⌃⇧6</small></div>";
             body+="<div class='labMode textureChoices'>"+button("textureSelect",tr("texture.original"),"0",on?"":"picked")+button("textureSelect",tr("texture.hd"),"1",on?"picked":"")+"</div>";
             body+="<p>"+esc(tr("texture.hint"))+"</p></div>";
-            if num(stats,"frames")>0{
-                body+="<div class='frameGroup sessionInfo'><div class='labRow'><b>"+esc(running(id)?tr("texture.session"):tr("texture.previous"))+"</b></div>"+frameReport(stats);
-                if num(stats,"generated")>0 || num(stats,"cached")>0 || num(stats,"active")>0{
-                    body+="<div class='labStats'><span><strong>"+toString(num(stats,"generated"))+"</strong>"+esc(tr("texture.generated"))+"</span><span><strong>"+toString(num(stats,"cached"))+"</strong>"+esc(tr("texture.cached"))+"</span><span><strong>"+toString(num(stats,"active"))+"</strong>"+esc(tr("texture.drawn"))+"</span></div>";
-                }
-                if num(stats,"errors")>0{body+="<p>"+esc(tr("texture.failed"))+"</p>";}
-                body+="</div>";
-            }
-            if running(id){action=button("labDetails",tr("texture.refresh"));}
         }else{body+="<p>"+esc(tr("texture.unavailable"))+"</p>";}
+        let stats=decode(os("textureStats",id));
+        if num(stats,"frames")>0{
+            body+="<div class='frameGroup sessionInfo'><div class='labRow'><b>"+esc(running(id)?tr("texture.session"):tr("texture.previous"))+"</b></div>"+frameReport(stats)+generationReport(stats);
+            if num(stats,"generated")>0 || num(stats,"cached")>0 || num(stats,"active")>0{
+                body+="<div class='labStats'><span><strong>"+toString(num(stats,"generated"))+"</strong>"+esc(tr("texture.generated"))+"</span><span><strong>"+toString(num(stats,"cached"))+"</strong>"+esc(tr("texture.cached"))+"</span><span><strong>"+toString(num(stats,"active"))+"</strong>"+esc(tr("texture.drawn"))+"</span></div>";
+            }
+            if num(stats,"errors")>0{body+="<p>"+esc(tr("texture.failed"))+"</p>";}
+            body+="</div>";
+        }
+        if running(id){action=button("labDetails",tr("texture.refresh"));}
     }
     if state!=""{body+="<div class='labNote'><b>"+esc(evidence)+"</b><p>"+esc(desc)+"</p></div>";}
     return modal(spatial?tr("frame.title"):tr("compatibility.title"),str(g,"name")+" · Vela MetalFX",body,action);
@@ -381,4 +383,22 @@ fn frameReport(stats:&Json):string{
     let dims=toString(w)+" × "+toString(h);
     if w!=x || h!=y{dims+=" → "+toString(x)+" × "+toString(y);}
     return "<div class='labRow framePath'><span>"+esc(label)+"</span><strong>"+dims+"</strong></div>";
+}
+
+fn generationPicker(g:&Json):string{
+    let on=yes(g,"frameGeneration");
+    let when=running(str(g,"id"))?tr("frame.restart"):tr("frame.next");
+    let title=esc(tr("frame.generation"));
+    let choices=button("generationSelect",tr("frame.off"),"0",on?"":"picked")+button("generationSelect",tr("frame.double"),"1",on?"picked":"");
+    return "<div class='frameGroup'><div class='labRow'><b>"+title+"</b><small>"+esc(when)+"</small></div><div role='group' aria-label='"+title+"' class='labMode generationChoices'>"+choices+"</div><p>"+esc(tr("frame.warning"))+"</p></div>";
+}
+fn generationReport(stats:&Json):string{
+    let p=val(stats,"presentation");let state=str(p,"state");
+    if state=="" || state=="off"{return "";}
+    if state=="display"{return "<p>"+esc(tr("frame.displayLimit"))+"</p>";}
+    if state=="format" || state=="unavailable"{return "<p>"+esc(tr("frame.bypass"))+"</p>";}
+    if state!="active" || num(p,"displayFPS")==0{return "<p>"+esc(tr("frame.wait"))+"</p>";}
+    let game=esc(tr("frame.game"))+" "+toString(num(p,"gameFPS"));
+    let output=esc(tr("frame.display"))+" "+toString(num(p,"displayFPS"));
+    return "<div class='labRow framePath'><span>"+esc(tr("frame.generation"))+"</span><strong>"+game+" · "+output+" FPS</strong></div>";
 }

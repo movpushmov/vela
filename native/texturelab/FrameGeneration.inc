@@ -1,0 +1,118 @@
+// Vela Lab, only on the optional side-by-side mtld3d. A generated frame
+// has no guest present, game-side completion signal or frame-latency mark.
+#import "Interpolator.inc"
+
+static char vfgKey;
+static _Thread_local bool vfgValid;
+static bool vfgEnabled(void) {
+    static dispatch_once_t once;
+    static bool on;
+    dispatch_once(&once,^{
+        const char *mode=getenv("VELA_TEXTURE_INTERPOLATE");
+        on=mode && !strcmp(mode,"1") && vltActive();
+    });
+    return on;
+}
+
+@interface VFGSession : NSObject {
+@public
+    VFGInterpolator *engine;
+    __weak id<MTLCommandQueue> queue;
+    _Atomic bool failed;
+    unsigned next, hz;
+    uint64_t last;
+}
+@end
+@implementation VFGSession
+@end
+
+// A lease keeps the exact engine alive if a different device takes over
+// the layer between nextDrawable and commit. Each queue has one presenter.
+@interface VFGLease : NSObject {
+@public
+    VFGSession *session;
+    unsigned index;
+    bool pair;
+}
+@end
+@implementation VFGLease
+@end
+
+static unsigned vfgFrequency(uint32_t microHz,double minimum) {
+    double rate=microHz/1e6;
+    if (rate<119.0 || rate>240.5 || !isfinite(minimum) || minimum<0 ||
+        minimum>1.005/rate) return 0;
+    return (unsigned)round(rate);
+}
+static bool vfgRecent(uint64_t last,uint64_t now) {
+    return last && now>last && now-last<50000000;
+}
+
+// Called before the presenter's queue lock. All +1 returns are consumed
+// by objc2 Retained, including early returns while acquiring a drawable.
+void *vela_frame_prepare(const void *draw,const void *cmdQueue,uint32_t microHz,double minimum,
+                         void **lease,bool *pair) {
+    *lease=NULL;*pair=false;
+    if (!vfgEnabled()) return NULL;
+    unsigned rate=vfgFrequency(microHz,minimum);
+    SET(vfgRate,rate);
+    if (!rate) {SET(vfgStatus,VFGDisplay);return NULL;}
+    id<CAMetalDrawable> drawable=(__bridge id<CAMetalDrawable>)draw;
+    CAMetalLayer *layer=drawable.layer;
+    id<MTLTexture> texture=drawable.texture;
+    id<MTLCommandQueue> q=(__bridge id<MTLCommandQueue>)cmdQueue;
+    NSUInteger w=texture.width,h=texture.height;
+    if (!layer || layer.maximumDrawableCount<3 || layer.presentsWithTransaction ||
+        texture.pixelFormat!=MTLPixelFormatBGRA8Unorm || texture.sampleCount!=1 ||
+        texture.device!=q.device || w<64 || h<64 || w>4096 || h>4096 || w*h>4096*2160) {
+        SET(vfgStatus,VFGFormat);return NULL;
+    }
+    VFGSession *s=objc_getAssociatedObject(layer,&vfgKey);
+    if (!s || s->queue!=q || s->hz!=rate || (s->engine &&
+        (s->engine->frame[0].width!=w || s->engine->frame[0].height!=h))) {
+        s=[VFGSession new];s->queue=q;s->hz=rate;
+        s->engine=[[VFGInterpolator alloc] initWithDevice:q.device width:w height:h];
+        if (!s->engine) INC(vfgErrors);
+        objc_setAssociatedObject(layer,&vfgKey,s,OBJC_ASSOCIATION_RETAIN);
+    }
+    if (!s->engine || atomic_load(&s->failed)) {SET(vfgStatus,VFGUnavailable);return NULL;}
+    VFGLease *ticket=[VFGLease new];ticket->session=s;ticket->index=s->next;
+    ticket->pair=vfgRecent(s->last,clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
+    *pair=ticket->pair;*lease=(__bridge_retained void *)ticket;
+    return (__bridge_retained void *)s->engine->frame[ticket->index];
+}
+
+// Preserve the game's drawable and timestamp. Only the intermediate is
+// scheduled here. Return its minimum duration for the subsequent real one.
+double vela_frame_encode(const void *lease,const void *buffer,const void *real,
+                         const void *extra,bool copied) {
+    if (!vltActive()) return 0;
+    vfgWatch((__bridge id<CAMetalDrawable>)real,false);
+    if (!lease) return 0;
+    VFGLease *ticket=(__bridge VFGLease *)lease;
+    VFGSession *s=ticket->session;
+    id<MTLCommandBuffer> cb=(__bridge id<MTLCommandBuffer>)buffer;
+    id<CAMetalDrawable> mid=(__bridge id<CAMetalDrawable>)extra;
+    uint64_t now=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    bool pair=ticket->pair && mid && vfgRecent(s->last,now);
+    // mtld3d may use unretained command buffers. Keep all history, fields
+    // and pipeline objects alive until GPU completion, including on resize.
+    [cb addCompletedHandler:^(id<MTLCommandBuffer> done){
+        if (done.status==MTLCommandBufferStatusError) {
+            atomic_store(&s->failed,true);INC(vfgErrors);SET(vfgStatus,VFGUnavailable);
+        }
+    }];
+    if (!copied || !vfgValid || atomic_load(&s->failed)) {
+        s->last=0;SET(vfgStatus,VFGUnavailable);return 0;
+    }
+    if (![s->engine encode:cb index:ticket->index previous:pair into:mid.texture]) {
+        s->last=0;INC(vfgErrors);SET(vfgStatus,VFGUnavailable);return 0;
+    }
+    s->last=now;s->next=1-ticket->index;
+    if (!pair) {SET(vfgStatus,ticket->pair?VFGTimeout:VFGPriming);return 0;}
+    double interval=1.0/s->hz;
+    vfgWatch(mid,true);
+    [cb presentDrawable:mid afterMinimumDuration:interval];
+    SET(vfgStatus,VFGActive);
+    return interval;
+}

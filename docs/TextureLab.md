@@ -94,8 +94,10 @@ The first launch with generation enabled needs a game restart. The default is
   108 game frames per second, the budget is about 36 additional images per
   second. The presenter uses the display's actual rate and the intervals
   between game presentation packets. It discounts time spent acquiring
-  drawables, skips insertion when the queue is busy, and never carries
-  missed frames across a long pause. It requests at most one extra image
+  drawables and skips insertion when the queue is busy. If Metal discards
+  an original frame, Adaptive bypasses interpolation and its history copy
+  for 125 ms after the last loss. It starts a fresh history on resumption
+  and after a long pause. It requests at most one extra image
   per pair. It cannot fill a refresh that has already passed.
 - **Metal ×2** schedules one intermediate between consecutive game frames.
   On a 144 Hz display each pair occupies two refreshes. The game can

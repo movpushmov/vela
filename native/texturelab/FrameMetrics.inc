@@ -110,10 +110,24 @@ static void vfgGPU(double issued,double start,double end) {
 @interface VFGDepth : NSObject {
 @public
     _Atomic unsigned outstanding;
+    _Atomic uint64_t discardedAt;
 }
 @end
 @implementation VFGDepth
 @end
+// A zero timestamp means a submitted image did not reach the screen.
+// Protect original frames for another 125 ms after the last such loss.
+// In particular, a fast immediate-mode producer can outrun a busy compositor.
+static bool vfgRecovering(VFGDepth *depth,uint64_t now) {
+    uint64_t drop=GET(depth->discardedAt);
+    return drop && (now<=drop || now-drop<125000000);
+}
+static void vfgDelivered(VFGDepth *depth,bool generated,double stamp) {
+    if (!depth) return;
+    if (!generated && (!(stamp>0) || !isfinite(stamp)))
+        SET(depth->discardedAt,clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
+    atomic_fetch_sub_explicit(&depth->outstanding,1,memory_order_relaxed);
+}
 static void vfgWatch(id<MTLDrawable> drawable,bool generated,double packetAge,VFGDepth *depth) {
     if (depth) INC(depth->outstanding);
     os_unfair_lock_lock(&vfgStatsLock);
@@ -121,8 +135,9 @@ static void vfgWatch(id<MTLDrawable> drawable,bool generated,double packetAge,VF
     os_unfair_lock_unlock(&vfgStatsLock);
     double start=CACurrentMediaTime();
     [drawable addPresentedHandler:^(id<MTLDrawable> shown) {
-        if (depth) atomic_fetch_sub_explicit(&depth->outstanding,1,memory_order_relaxed);
-        vfgRecord(shown.presentedTime,start,generated,packetAge);
+        double stamp=shown.presentedTime;
+        vfgDelivered(depth,generated,stamp);
+        vfgRecord(stamp,start,generated,packetAge);
     }];
 }
 

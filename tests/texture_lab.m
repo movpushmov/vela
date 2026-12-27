@@ -224,7 +224,27 @@ static void adaptiveChecks(void) {
     assert(!vfgFill(&clock,t+.015,0,144,true,2));
     assert(!vfgFill(&clock,t+.030,0,144,true,3));
     assert(vfgFill(&clock,t+.041,0,144,true,1));
-    puts("Adaptive frame budget, full-rate bypass and backlog checks passed");
+    // A presenter that waits while the game runs at an independent 108
+    // FPS has the *same* deficit, even if acquiring a drawable took 6 ms.
+    clock=(VFGClock){0};n=0;
+    for (int i=0;i<=108;i++) {
+        bool insert=vfgFill(&clock,1+i/108.,0,144,i!=0,0);
+        n+=insert;
+        clock.blocked=insert?.006:0;
+    }
+    assert(n==36);
+    VFGDepth *depth=[VFGDepth new],*other=[VFGDepth new];
+    SET(depth->outstanding,3);
+    vfgDelivered(depth,true,0);
+    vfgDelivered(depth,false,2);
+    assert(!GET(depth->discardedAt) && GET(depth->outstanding)==1);
+    vfgDelivered(depth,false,0);
+    uint64_t last=GET(depth->discardedAt);
+    assert(!GET(depth->outstanding) && last && vfgRecovering(depth,last));
+    assert(vfgRecovering(depth,last+124999999) && !vfgRecovering(depth,last+125000000));
+    assert(!vfgRecovering(other,last));
+    vfgDelivered(nil,false,0);
+    puts("Adaptive budget, overlapping waits and real-frame recovery checks passed");
 }
 static void pacingChecks(void) {
     adaptiveChecks();

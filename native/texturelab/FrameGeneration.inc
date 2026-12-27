@@ -17,19 +17,24 @@ static bool vfgEnabled(void) {
 // A display refresh is one unit. Count demand at the game submitter, before
 // waiting for Metal drawables. Budget at most one extra position per pair.
 // Excess capacity is never banked over a stall or a queue full of real frames.
-typedef struct { double ready,credit,blocked; } VFGClock;
+typedef struct { double ready,credit,blocked,baseline; } VFGClock;
 static bool vfgFill(VFGClock *clock,double now,double queued,double hz,bool continuous,unsigned pending) {
     double ready=now-queued;
     double delta=ready-clock->ready;
     clock->ready=ready;
     if (!continuous || !(delta>0 && delta<.050) || !(queued>=0) || !(hz>0)) {
-        clock->credit=0;
+        clock->credit=clock->baseline=0;
         return false;
     }
-    // A slow nextDrawable can stall the very next game submission. Never
-    // feed that delay back into the generator as new demand. Ignore only
-    // the first 0.1 ms of acquisition noise.
-    double slots=fmax(0,delta-fmax(0,clock->blocked-.0001))*hz;
+    // Don't interpret our own drawable wait as demand. An independent
+    // producer can overlap the whole wait with rendering, so subtract
+    // only the observed increase over recent unblocked submissions.
+    if (clock->blocked<=.0001) {
+        clock->baseline=clock->baseline>0 ? clock->baseline*.875+delta*.125 : delta;
+    } else {
+        delta-=fmin(clock->blocked,fmax(0,delta-clock->baseline));
+    }
+    double slots=delta*hz;
     clock->credit=fmax(-1.0,fmin(1.999,clock->credit+slots-1));
     if (queued*hz>.45) {
         clock->credit=fmin(0,clock->credit);
@@ -124,6 +129,14 @@ void *vela_frame_prepare(const void *draw,const void *cmdQueue,uint32_t microHz,
     VFGLease *ticket=[VFGLease new];ticket->session=s;ticket->index=s->next;
     uint64_t now=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     ticket->adaptive=(generation&VFGModeMask)==VFGAdaptiveMode;
+    if (ticket->adaptive && vfgRecovering(s->depth,now)) {
+        // Preserve the lease to track further real-frame losses. Without
+        // a history target the presenter draws straight to its drawable.
+        s->last=0;s->generation=generation;s->clock=(VFGClock){0};
+        *lease=(__bridge_retained void *)ticket;
+        SET(vfgStatus,VFGActive);
+        return NULL;
+    }
     ticket->continuous=generation==s->generation && vfgRecent(s->last,now);
     ticket->pair=ticket->adaptive
         ? vfgFill(&s->clock,now*1e-9,queued,hz,ticket->continuous,GET(s->depth->outstanding))

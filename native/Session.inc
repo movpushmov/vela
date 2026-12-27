@@ -1,6 +1,9 @@
 #import <mach/mach_time.h>
 @interface Run:NSObject
 @property(copy) Dict spec,upgrade;
+#ifdef VELA_TEXTURE_LAB
+@property(copy) NSString *resumeFrameMode;
+#endif
 @property(strong) NSTask *task,*trace,*panelTask;
 @property(strong) NSMutableArray *samples,*packets;
 @property(strong) NSDate *started,*recording;

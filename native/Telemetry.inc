@@ -99,10 +99,11 @@ static void sample(Run *s,Dict point){
                 sample[@"displayFPS"]=present[@"displayFPS"];
             }
             sample[@"frameMode"]=[present[@"state"] isEqual:@"off"]?@"paused":present[@"state"];
+            if ([present[@"adaptive"] isKindOfClass:NSNumber.class]) sample[@"frameAdaptive"]=present[@"adaptive"];
             if ([present[@"stale"] isEqual:@YES]) sample[@"presentStalled"]=@YES;
             // Store cumulative counters. Reports can average complete intervals
             // without counting a repeated snapshot twice or mixing A/B phases.
-            for (Str name in @[@"generation",@"elapsed",@"game",@"generated",@"late",@"missedRefreshes",@"visibilityChanges",@"gameDrops",@"generatedDrops"])
+            for (Str name in @[@"generation",@"elapsed",@"game",@"generated",@"gameAgeMS",@"late",@"missedRefreshes",@"visibilityChanges",@"gameDrops",@"generatedDrops"])
                 if ([present[name] isKindOfClass:NSNumber.class])
                     sample[[@"present_" stringByAppendingString:name]]=present[name];
             point=sample;
@@ -207,21 +208,28 @@ static void attach(Run *s,int pid){
 }
 #ifdef VELA_TEXTURE_LAB
 static Str compareMode(Run *s) {
-    if (!s || s.finished || s.pid<=1 || ![s.spec[@"env"][@"VELA_TEXTURE_INTERPOLATE"] isEqual:@"1"]) return @"";
+    if (!s || s.finished || s.pid<=1 || !s.spec[@"env"][@"VELA_TEXTURE_INTERPOLATE"]) return @"";
     Str folder=textureFolder(s.key);
     if (!folder) return @"";
     Str value=utf(limited(join(folder,@"interpolate"),8));
     if ([value isEqual:@"0"]) return @"original";
+    if ([value isEqual:@"2"]) return @"adaptive";
     return [value isEqual:@"1"]?@"paired":@"";
+}
+static BOOL liveFrameMode(Run *s,Str value) {
+    Str before=compareMode(s);
+    if (!before.length || !setFrameMode(s.key,value)) return NO;
+    if (![value isEqual:@"0"]) s.resumeFrameMode=value;
+    if (s==front) textureToast([value isEqual:@"0"]?L(@"frame.showOriginal"):
+                            [value isEqual:@"2"]?L(@"frame.showAdaptive"):L(@"frame.showPaired"));
+    emit(@{@"kind":@"textureChanged",@"v":s.key});
+    return YES;
 }
 static BOOL compareFrames(Run *s) {
     Str mode=compareMode(s);
     if (!mode.length) return NO;
-    BOOL original=[mode isEqual:@"paired"];
-    if (!setFrameComparison(s.key,original)) return NO;
-    if (s==front) textureToast(original?L(@"frame.showOriginal"):L(@"frame.showPaired"));
-    emit(@{@"kind":@"textureChanged",@"v":s.key});
-    return YES;
+    Str restore=s.resumeFrameMode ?: s.spec[@"env"][@"VELA_TEXTURE_INTERPOLATE"];
+    return liveFrameMode(s,[mode isEqual:@"original"]?restore:@"0");
 }
 #endif
 static EventHotKeyRef hot[8];

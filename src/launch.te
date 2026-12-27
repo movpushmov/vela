@@ -214,7 +214,7 @@ export fn launchPlan(g:&Json,b:&Json,screen:&Json,mode:string=""):Result<Json,st
                 set(env,"VELA_TEXTURE_GAME",name);
             }
             if interpolate{
-                set(env,"VELA_TEXTURE_INTERPOLATE","1");
+                set(env,"VELA_TEXTURE_INTERPOLATE",yes(g,"frameAdaptive")?"2":"1");
                 let config=str(env,"MTLD3D_CONFIG");
                 if config!=""{config+=";";}
                 set(env,"MTLD3D_CONFIG",config+"present.maxFrameLatency=2");

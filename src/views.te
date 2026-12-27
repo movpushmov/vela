@@ -105,7 +105,7 @@ fn detail(g:&Json):string {
             text=frameScale(g)==100?tr("frame.title"):"MetalFX · "+toString(frameScale(g))+"%";
             if labEligible(g) && os("textureMode",id)=="1" && os("textureReady")=="1"{text+=" · "+tr("texture.active");}
         }
-        if spatial && labEligible(g) && yes(g,"frameGeneration"){text+=" · FG ×2";}
+        if spatial && labEligible(g) && yes(g,"frameGeneration"){text+=yes(g,"frameAdaptive")?" · FG "+tr("frame.adaptive"):" · FG ×2";}
         badge=tool("labDetails","square.3.layers.3d",spatial?tr("frame.title"):tr("compatibility.title"),text,"labBadge");
     }
     let title="<div class='intro'>"+badge+"<h1>"+esc(str(g,"name"))+"</h1><div class='actions'>"+play+"<div class='controls'>"+links+"</div></div></div>";
@@ -387,16 +387,19 @@ fn frameReport(stats:&Json):string{
 
 fn generationPicker(g:&Json):string{
     let on=yes(g,"frameGeneration");
+    let adaptive=on && yes(g,"frameAdaptive");
     let when=running(str(g,"id"))?tr("frame.restart"):tr("frame.next");
     let title=esc(tr("frame.generation"));
     let session=os("frameComparison",str(g,"id"));
     let compare="";
-    if session=="original" || session=="paired"{
+    if session=="original" || session=="paired" || session=="adaptive"{
+        when=tr("frame.live");
         let action=session=="original"?tr("frame.resume"):tr("frame.compare");
         compare="<div class='labRow'>"+button("compareFrames",action)+"<small>⌃⇧7</small></div>";
     }
-    let choices=button("generationSelect",tr("frame.off"),"0",on?"":"picked")+button("generationSelect",tr("frame.double"),"1",on?"picked":"");
-    return "<div class='frameGroup'><div class='labRow'><b>"+title+"</b><small>"+esc(when)+"</small></div><div role='group' aria-label='"+title+"' class='labMode generationChoices'>"+choices+"</div><p>"+esc(tr("frame.warning"))+"</p>"+compare+"</div>";
+    let choices=button("generationSelect",tr("frame.off"),"0",on?"":"picked")+button("generationSelect",tr("frame.adaptive"),"2",adaptive?"picked":"")+button("generationSelect",tr("frame.double"),"1",on && !adaptive?"picked":"");
+    let hint=adaptive?tr("frame.adaptiveHint"):tr("frame.warning");
+    return "<div class='frameGroup'><div class='labRow'><b>"+title+"</b><small>"+esc(when)+"</small></div><div role='group' aria-label='"+title+"' class='labMode frameModes'>"+choices+"</div><p>"+esc(hint)+"</p>"+compare+"</div>";
 }
 fn backgroundPicker(g:&Json):string{
     let on=yes(g,"keepRunning");

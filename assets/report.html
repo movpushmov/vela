@@ -18,7 +18,7 @@ document.querySelector('h1').textContent=d.game;document.querySelector('p').text
 const dual=pts.some(p=>Number.isFinite(p.gameFPS)&&Number.isFinite(p.displayFPS));
 const rates=dual?['gameFPS','displayFPS']:[];
 const labels=dual?[msg('report.gameFPS'),msg('report.displayFPS')]:[];
-const mode=p=>p.frameMode==='active'?msg('report.generated'):p.frameMode==='paused'?msg('report.original'):'—';
+const mode=p=>p.frameMode==='active'?(p.frameAdaptive?msg('report.adaptive'):msg('report.generated')):p.frameMode==='paused'?msg('report.original'):'—';
 const interrupted=(p,prev)=>p.presentStalled||prev.presentStalled||
  p.present_visibilityChanges!==prev.present_visibilityChanges;
 const gap=(p,prev)=>p.time-p.duration-prev.time>.3||interrupted(p,prev);
@@ -30,11 +30,16 @@ if(dual){
  const totals=new Map();
  for(let i=1;i<pts.length;i++){
   const a=pts[i-1], b=pts[i];
-  if(!['active','paused'].includes(b.frameMode)||a.frameMode!==b.frameMode||
+  if(!['active','paused'].includes(b.frameMode)||a.frameMode!==b.frameMode||a.frameAdaptive!==b.frameAdaptive||
      !Number.isFinite(a.present_generation)||a.present_generation!==b.present_generation||gap(b,a))continue;
   const changes=['elapsed','game','generated','late','missedRefreshes'].map(k=>b['present_'+k]-a['present_'+k]);
   if(!changes.every(v=>Number.isFinite(v)&&v>=0)||!changes[0]||changes[0]>3)continue;
-  const prev=totals.get(mode(b))||[0,0,0,0,0];
+  const age=b.present_gameAgeMS-a.present_gameAgeMS;
+  // The presentation age belongs only to original frames. Legacy traces
+  // have no age, so never average their counts against another sample's time.
+  const measured=Number.isFinite(age)&&age>=0&&changes[1]>0;
+  changes.push(measured?age:0,measured?changes[1]:0);
+  const prev=totals.get(mode(b))||[0,0,0,0,0,0,0];
   totals.set(mode(b),prev.map((v,i)=>v+changes[i]));
  }
  if(totals.size){
@@ -42,10 +47,11 @@ if(dual){
   title.textContent=msg('report.comparison');
   const row=(values,tag='td')=>{const tr=document.createElement('tr');for(const value of values){
    const cell=document.createElement(tag);cell.textContent=value;tr.append(cell)}table.append(tr)};
-  row([msg('report.mode'),msg('report.time'),...labels,msg('report.late'),msg('report.missed')],'th');
-  for(const [name,[secs,real,extra,late,missed]] of totals)
-   row([name,fmt(secs)+msg('unit.seconds'),fmt(real/secs),fmt((real+extra)/secs),late,missed]);
-  const note=document.createElement('p');note.textContent=msg('report.comparisonHint');
+  const timed=[...totals.values()].some(v=>v[6]>0);
+  row([msg('report.mode'),msg('report.time'),...labels,msg('report.inserted'),...(timed?[msg('report.gameAge')]:[]),msg('report.late'),msg('report.missed')],'th');
+  for(const [name,[secs,real,extra,late,missed,age,count]] of totals)
+   row([name,fmt(secs)+msg('unit.seconds'),fmt(real/secs),fmt((real+extra)/secs),fmt(extra/secs),...(timed?[count?fmt(age/count):'—']:[]),late,missed]);
+  const note=document.createElement('p');note.textContent=msg('report.comparisonHint')+(timed?' '+msg('report.gameAgeHint'):'');
   card.append(title,table,note);card.hidden=false;
  }else{
   const med=k=>{const v=pts.map(p=>p[k]).filter(Number.isFinite).sort((a,b)=>a-b);return (v[(v.length-1)>>1]+v[v.length>>1])/2};

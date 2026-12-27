@@ -409,6 +409,7 @@ static Str runOp(Str op,Str a,Str b){
     OP("textureReady")return textureReady()?@"1":@"0";
     OP("frameComparison")return compareMode(jobs[a]);
     OP("frameToggle")return compareFrames(jobs[a])?@"1":@"0";
+    OP("frameSet")return liveFrameMode(jobs[a],b)?@"1":@"0";
     OP("textureMode")return textureMode(a)?@"1":@"0";
     OP("textureSet")return setTextureMode(a,[b isEqual:@"1"])?@"1":@"0";
     OP("textureStats")return textureStats(a,jobs[a].started);

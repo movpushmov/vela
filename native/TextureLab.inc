@@ -76,9 +76,10 @@ static BOOL setTextureMode(Str key,BOOL on) {
 }
 // A launch that opted into interpolation can temporarily bypass the
 // complete history/flow pipeline. This flag is reset on every such launch.
-static BOOL setFrameComparison(Str key,BOOL original) {
+static BOOL setFrameMode(Str key,Str mode) {
+    if (![@[@"0",@"1",@"2"] containsObject:mode]) return NO;
     Str folder=textureFolder(key);
-    return folder && [bytes(original?@"0":@"1") writeToFile:join(folder,@"interpolate") atomically:YES];
+    return folder && [bytes(mode) writeToFile:join(folder,@"interpolate") atomically:YES];
 }
 static Str textureStats(Str key,NSDate *started) {
     Str folder=textureFolder(key);
@@ -127,8 +128,8 @@ static Str prepareTextureLayer(Dict plan) {
         if (![sha(limited(saved,4096)) isEqual:marker] || ![dll writeToFile:target atomically:YES])
             return L(@"texture.environment");
     }
-    if ([plan[@"env"][@"VELA_TEXTURE_INTERPOLATE"] isEqual:@"1"] &&
-        !setFrameComparison(key,NO)) return L(@"frame.compareError");
+    Str mode=plan[@"env"][@"VELA_TEXTURE_INTERPOLATE"];
+    if (mode && !setFrameMode(key,mode)) return L(@"frame.compareError");
     if (!setTextureMode(key,textureMode(key))) return L(@"texture.environment");
     return @"";
 }

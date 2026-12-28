@@ -11,7 +11,8 @@ BASE = Path(__file__).resolve().parent.parent
 PACKAGES = BASE / "packages"
 TAG = "v1.10.3-20230507-repack"
 DXVK = "https://github.com/Gcenx/DXVK-macOS"
-COMPILER = "teyra-macos-arm64.tar.gz"
+TEYRA_RELEASE = "v0.106.0-preview.7"
+COMPILER = f"teyra-{TEYRA_RELEASE}-macos-arm64.tar.gz"
 SPARKLE = "Sparkle-2.11.1.tar.xz"
 SPARKLE_LICENSE = "389a4e4e9a32f059775b13a06e25a591445ba229d2838d26dd3e7c0c45127cfe"
 ARCHIVES = {
@@ -24,8 +25,8 @@ ARCHIVES = {
         "d1ab0b72bb04127d1bc3c530a65521a69399149c772d18937e4b5a18a73ade98",
     ),
     COMPILER: (
-        "https://movpushmov.dev/teyra-language/releases/v0.106.0-preview.6/teyra-macos-arm64.tar.gz",
-        "f90eac0b681a288b67d45dfb8bf64f2d36046a86627bddcd37a61d31f4b2ae34",
+        f"https://movpushmov.dev/teyra-language/releases/{TEYRA_RELEASE}/teyra-macos-arm64.tar.gz",
+        "86bfd3dc7de52f192deb200c442323b9644b78911619622e98e9751ddec071ec",
     ),
     "mach9.tar.xz": (
         "https://github.com/athei/mach9/releases/download/v0.8.1/wine-v0.8.1-macos-arm64.tar.xz",

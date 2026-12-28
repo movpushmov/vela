@@ -24,7 +24,7 @@ python3 -B tests/releases.py
 ./tools/test.sh --ui
 ~~~
 
-The release build uses the pinned compiler by default. Rebuild after editing Teyra sources, since the lab uses the most recent compiled launcher. The background UI suite includes changes to the macOS language order, explicit overrides, switching back to automatic selection and checks for unchanged library data.
+Local builds pick up the installed Teyra SDK. To reproduce the CI toolchain locally, use `CI=1 ./build.sh release` with `TEYRA` unset. Rebuild after editing Teyra sources, since the lab uses the most recent compiled launcher. The background UI suite includes changes to the macOS language order, explicit overrides, switching back to automatic selection and checks for unchanged library data.
 
 For changes to Wine or the Windows helpers, also run `./tools/test.sh`. This may open windows. Optional tests below exercise native dialogs and opening a folder in the macOS file manager. Run them locally after the main suite.
 

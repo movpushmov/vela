@@ -29,6 +29,10 @@ mkdir -p build
 # Keep the previous app intact if fetching, compilation or verification fails.
 stage=$(mktemp -d "$PWD/build/.stage.XXXXXXXX")
 trap '[[ -z "$stage" || "$stage" != "$PWD"/build/.stage.* ]] || rm -rf -- "$stage"' EXIT
+# Use the local toolchain and its matching SDK. CI stays on a verified release.
+if [[ -z "${TEYRA:-}" && -z "${CI:-}" ]] && (( $+commands[teyra] )); then
+  export TEYRA="$commands[teyra]"
+fi
 tools/fetch.sh
 if [[ -n "${TEYRA:-}" ]]; then
   t="$TEYRA"

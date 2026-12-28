@@ -191,7 +191,7 @@ and graphics drivers, verifies arm64 support and signs the app locally.
 
 - `./tools/fetch.sh` fills the local `packages` cache.
 - `VELA_OFFLINE=1 ./build.sh release` requires a complete verified cache.
-- `TEYRA` can point to a compatible compiler. The default is Teyra 0.106.0-preview.6.
+- Local builds use `teyra` from `PATH` with its matching SDK. Set `TEYRA` to choose another executable. CI and machines without a local compiler use the verified Teyra 0.106.0-preview.7 archive.
 
 ### Tests
 

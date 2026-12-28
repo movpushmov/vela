@@ -6,7 +6,7 @@ Vela's [MIT license](LICENSE) covers the original launcher code, user interface,
 
 | Component | Credits and source | Terms and notices |
 | --- | --- | --- |
-| [Teyra](https://movpushmov.dev/teyra-language/) 0.106.0-preview.6 | Teyra contributors. Compiler, standard library and runtime | [MIT](licenses/Teyra.txt) |
+| [Teyra](https://movpushmov.dev/teyra-language/) 0.106.0-preview.7 | Teyra contributors. Compiler, standard library and runtime | [MIT](licenses/Teyra.txt) |
 | [Mach9 v0.8.1](https://github.com/athei/mach9/releases/tag/v0.8.1) | Alexander Theißen and contributors. [Build scripts](https://github.com/athei/mach9/tree/59ead2ede92fcf92b343f36fb065128b18b4fccd) | [Mach9 zlib license](licenses/Mach9.txt). Its bundled components have separate licenses. |
 | [mtld3d](https://github.com/athei/mach9) | Alexander Theissen. Direct3D 9 to Metal in Mach9. Vela’s [graphics options](docs/TextureLab.md) use an altered Unix driver based on [v0.19.1](https://github.com/athei/mtld3d/tree/v0.19.1) and unmodified matching Windows modules. | [zlib license](licenses/mtld3d.txt) |
 | [Wine](https://gitlab.winehq.org/wine/wine) | Wine project authors. The optional [background window driver](assets/winemac-background.patch) is a modified build of winemac.drv. Rebuild it with [window-driver.sh](tools/window-driver.sh). [Mach9 Wine revision](https://github.com/athei/wine/tree/ba2c1c0c41e0c9d615c69dd25456b592c42849b7) | [Wine notice](licenses/Wine.txt), [LGPL 2.1 or later](licenses/LGPL-2.1.txt) |
